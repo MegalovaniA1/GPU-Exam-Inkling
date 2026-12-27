@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id);
 const node=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text;return e};
 const kind=$('scanKind'),edit=$('scanText'),choice=node('select'),risk=node('div');
 choice.id='scanEngine';choice.setAttribute('aria-label','代码识别方式');
-for(const [value,label] of [['auto','自动 · 等宽优先'],['english','本地英文 OCR'],['windows','Windows 原版']]){
+for(const [value,label] of [['auto','自动选择引擎'],['english','本地英文 OCR'],['windows','Windows 原版']]){
  const op=node('option','',label);op.value=value;choice.add(op);
 }
 kind.after(choice);risk.id='scanRisk';risk.hidden=true;edit.after(risk);
@@ -15,17 +15,17 @@ run.id='scanTest';run.type='button';ver.id='scanVerify';ver.setAttribute('role',
 tools.append(run,ver);$('scanPreview').before(tools);
 const syncKind=()=>{
  const code=kind.value==='code';
- choice.hidden=!code;
+ choice.hidden=kind.value==='text';
  $('toCode').classList.toggle('primary',code);
  $('toQ').classList.toggle('primary',!code);
 };
 kind.addEventListener('change',syncKind);syncKind();
 choice.onchange=()=>document.dispatchEvent(new Event('cuda-scan-mode'));
 $('showScan').addEventListener('click',()=>{
- if($('scanPreview').hidden){kind.value=$('codeMode').checked?'code':'text';syncKind()}
+ if($('scanPreview').hidden){kind.value='auto';syncKind()}
 });
 new MutationObserver(syncKind).observe($('scanPreview'),{attributes:true,attributeFilter:['hidden']});
-const label=()=>{const t=$('pickScan').parentElement.querySelector('.muted');if(t)t.textContent='代码请粘贴到代码框。题干和代码分开框选，校对后再填入。'};
+const label=()=>{const t=$('pickScan').parentElement.querySelector('.muted');if(t)t.textContent='整题直接粘到题干框，含代码和选项也可。单独代码粘到代码框。识别后可修改，选中文字仅填入选区。'};
 label();
 const names=[
  'threadIdx','blockIdx','blockDim','gridDim','warpSize','__syncthreads','__syncwarp',
@@ -47,8 +47,10 @@ function fix(text){
    const before=inComment;
    if(inComment&&line.includes('*/'))inComment=false;
    if(line.lastIndexOf('/*')>line.lastIndexOf('*/'))inComment=true;
-   if(before||/["'\/]|^\s*#/.test(line))return line;
+   if(before||/["']|^\s*#/.test(line)||line.includes('/*'))return line;
+   const head=line.split('//',1)[0];
    return line.replace(/[a-zA-Z_][a-zA-Z_0-9]*/g,(word,pos)=>{
+    if(pos>=head.length)return word;
     const wanted=dictionary.get(normalize(word));
     if(!wanted||wanted===word||/[\w.]/.test(line[pos-1]||''))return word;
     const right=line.slice(pos+word.length);
@@ -82,6 +84,7 @@ function annotate(original,notes,uncertain=[]){
    if('([{'.includes(s[i]))stack.push([s[i],n+1]);
    if(')]}'.includes(s[i])&&stack.pop()?.[0]!==partners[s[i]])flags.push('第 '+(n+1)+' 行右括号');
   }
+  if(/\b\w+\s+[Il1|]=(?!=)|\b\w+[|lI]dx\b|\b\w+\?[\w)]/.test(s))flags.push('第 '+(n+1)+' 行可疑字符');
   const hits=[...line.matchAll(/(?:\b(?:threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*[xyz]\b)|(?:\b(?:thread|b[lI1][o0]ck|grid)\w*\s*\.\s*[xyz]\b)|(?:\b(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?)[fFuUlL]*\b)|(?:[＝；，。＜＞×（）［］【】])|(?:<<<|>>>|<<|>>|<=|>=|==|!=|&&|\|\||\+\+|--|[+\-*\x2f^%&|!<>=~\[\](){}?:])/g)];
   const doubt=new Set(uncertain.filter(x=>x.line===n+1).map(x=>x.column-1));
   if(!hits.length&&!doubt.size)continue;
@@ -101,7 +104,7 @@ function annotate(original,notes,uncertain=[]){
  for(const [c,n] of stack.slice(0,5))flags.push('第 '+n+' 行 '+c);
  risk.append(node('div','review-title','对照截图 · 点击行号定位'));
  for(const msg of notes)risk.append(node('div','review-note',msg));
- if(flags.length)risk.append(node('div','review-note','括号可能不配对　'+flags.slice(0,6).join('，')+'。片段不完整时请结合上下文核对。'));
+ if(flags.length)risk.append(node('div','review-note','请复核括号和易混字符　'+flags.slice(0,6).join('，')+'。片段不完整时请结合上下文核对。'));
  risk.append(node('div','review-note','标色处请核对数字、线程坐标、下标和运算符。请同时检查有没有整项漏识别。'));
  if(total)risk.append(body);
  if(total>100)risk.append(node('div','review-note','仅显示前 100 个待核对行，建议分段。'));
@@ -128,8 +131,9 @@ async function english(src){
    },{load_system_dawg:'0',load_freq_dawg:'0'});
    if(ended){await worker.terminate();throw Error('本机识别超时')}
    await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1',user_defined_dpi:'300'});
-   const {data}=await worker.recognize(src);
-   return {text:data.text.trimEnd(),confidence:data.confidence};
+   const {data}=await worker.recognize(src,{}, {blocks:true,text:true});
+   const patched=window.ExamScan.repair(data,src);
+   return {...patched,original:data.text.trimEnd(),confidence:data.confidence};
   };
   try{
    return await Promise.race([job(),new Promise((_,bad)=>{timeout=setTimeout(()=>bad(Error('英文识别超时')),30000)})]);
@@ -169,10 +173,11 @@ function englishImage(src){
  g.imageSmoothingQuality='high';g.drawImage(src,20,20,c.width-40,c.height-40);
  return c;
 }
-async function read(canvas,box,valid){
+async function read(canvas,box,valid,win=""){
  const img=cropCanvas(canvas,box);
  let result,engine,notes=[];
- if(choice.value==='auto'&&window.cudaGlyph){
+ const mixed=choice.value==='auto'&&window.ExamScan.route(win)==='mixed';
+ if(choice.value==='auto'&&window.cudaGlyph&&!mixed){
   try{
    const data=await window.cudaGlyph(img);
    if(data?.accept&&data.text.trim()){
@@ -186,13 +191,22 @@ async function read(canvas,box,valid){
   try{
    const data=await english(englishImage(img));
    if(!data.text.trim())return null;
-   result=data;engine='本地英文 OCR';
-   notes.push('英文识别可能漏符号或误读中文注释，必要时切换 Windows 原版。');
+   result=data;engine='本地英文 OCR';notes.push(...data.notes);
+   if(mixed){
+    let split=null;
+    try{split=await window.ExamScan.zones(img,result.text,win,notes,valid)}catch(e){console.warn('分区识别未完成，保留原流程。',e.message)}
+    if(!valid())return;
+    result.text=split?.text||window.ExamScan.merge(result.text,win,notes);
+    if(split)result.original+='\n\n'+split.original;
+    result.original='Windows OCR\n'+win+'\n\n英文 OCR\n'+result.original;
+    engine='中英混排 · 本机识别';
+   }
+   if(!mixed)notes.push('请核对符号、下标和代码注释。识别有误可直接修改。');
   }catch(e){console.warn('本地英文识别不可用',e.message);return null}
  }
  const corrected=fix(result.text);
  if(corrected.changes.length)notes.push('已校正 CUDA 标识符　'+corrected.changes.join('，'));
- return {text:corrected.text,original:result.text,label:engine,notes,uncertain:result.uncertain};
+ return {text:corrected.text,original:result.original||result.text,label:engine,notes,uncertain:result.uncertain};
 }
 async function test(){
  const c=node('canvas');c.width=700;c.height=150;

@@ -18,3 +18,14 @@
 #scanRisk pre{overflow:auto;max-height:165px;font:14px/1.5 Consolas,monospace;white-space:pre;tab-size:4}
 #scanPane #scanRisk[hidden],#scanPane #scanEngine[hidden]{display:none}
 #scanPane #scanText:focus{outline:2px solid #0c8879;outline-offset:2px}
+#apiLocal{margin:8px 0;border:1px solid #b4d3ce;border-radius:8px;background:#fbfefd;padding:7px 12px;min-width:0;overflow-wrap:anywhere}
+#apiLocal summary{font-size:14px;font-weight:600;color:#11665f;cursor:pointer}
+#apiLocal .api-sub{color:#4a6767;font-size:13px;line-height:1.6;margin:5px 0}
+#apiLocal .api-bar,#apiLocal .api-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:7px 0}
+#apiTerm{min-width:0;flex:1 1 230px;background:white;color:#143840;padding:9px;border:1px solid #90b9b3;border-radius:5px;font:14px Consolas,"Microsoft YaHei",monospace}
+#apiLocal .api-chips .btn{font:13px Consolas,monospace;white-space:normal;max-width:100%;overflow-wrap:anywhere;padding:4px 8px}
+#apiLocal .api-one{border-top:1px solid #c7e2dc;padding:8px 0;min-width:0}
+#apiCards{max-height:45vh;overflow:auto;overscroll-behavior:contain}
+#apiLocal .api-one p{margin:5px 0;line-height:1.65}
+#apiLocal .api-one pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#153849;background:#edf5f3;padding:8px;margin:6px 0}
+#apiLocal .api-domain{color:#137065;font:12px system-ui;margin-left:8px}

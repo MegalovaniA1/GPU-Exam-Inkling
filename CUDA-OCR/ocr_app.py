@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 APP = ROOT / 'exam8/cudaStudy/ink_main'
 STATIC = {
+    'mixed.js': 'mixed.js', 'terms.js':'terms.js', 'lookup.js':'lookup.js',
     'ocr.js': 'ocr.js', 'glyph.js': 'glyph.js', 'ocr.css': 'ocr.css',
     'tesseract.min.js': 'vendor/tesseract.min.js', 'worker.min.js': 'vendor/worker.min.js',
     'tesseract-core-lstm.wasm.js': 'vendor/tesseract-core-lstm.wasm.js',
@@ -37,26 +38,43 @@ def render(page, prefix, port=18762):
     once("connect-src 'self';",f"connect-src 'self'; worker-src http://127.0.0.1:{port}{prefix}worker.min.js;")
     once('</head>', '<style>'+content('ocr.css')+'</style></head>')
     additions=''.join(f'<script data-assets="{prefix}">\n'+content(name)+'\n</script>'
-                      for name in ('tesseract.min.js','glyph.js','ocr.js'))
+                      for name in ('tesseract.min.js','glyph.js','mixed.js','ocr.js','terms.js','lookup.js'))
     once('</body>',additions+'</body>')
     once('图片识题 · Ctrl+V','图片识题 · CUDA 增强')
     once('async function recognise(){', (HERE/'recognise.js').read_text(encoding='utf8')+'\nasync function recognise(){')
-    once(' const key=++ticket;\n $(\'scanAgain\').disabled=true;',""" const key=++ticket;
- const isCode=$('scanKind').value==='code';
+    once('<option value="text">中文题干</option>', '<option value="auto">整题自动</option><option value="text">中文题干</option>')
+    once("async function loadScan(file,code){","async function loadScan(file,code,manual=false){")
+    once("$('scanKind').value=code?'code':'text';", "if(!manual)$('scanKind').value=code?'code':'auto';")
+    once("loadScan(f,$('scanKind').value==='code');","loadScan(f,$('scanKind').value==='code',true);")
+    once(" const key=++ticket;\n $('scanAgain').disabled=true;", """ const key=++ticket;
+ const kind=$('scanKind').value, whole=kind==='auto', isCode=kind==='code';
+ const active=()=>key===ticket;
+ function display(result){
+  if(!active())return;
+  raw.value=result.text;raw.setSelectionRange(0,0);count();$('scanEdit').hidden=false;
+  window.CudaScan.review(result);
+  status(result.label+'　请校对后'+(whole?'填入题干。':'填入。'));
+ }
  window.CudaScan?.clear();
  $('scanAgain').disabled=true;""")
-    once('  const tmp=make(\'canvas\'),max=Math.max(w,h)',"""  if(isCode && window.CudaScan && $('scanEngine').value!=='windows'){
-   const result=await window.CudaScan.read(canvas,[x,y,w,h],()=>key===ticket);
-   if(key!==ticket)return;
-   if(result){
-    raw.value=result.text;raw.setSelectionRange(0,0);count();$('scanEdit').hidden=false;
-    window.CudaScan.review(result);
-    status(result.label+'　请对照原图校对后填入。');
-    return;
-   }
+    once("  const tmp=make('canvas'),max=Math.max(w,h)", """  if(isCode && window.CudaScan && $('scanEngine').value!=='windows'){
+   const result=await window.CudaScan.read(canvas,[x,y,w,h],active);
+   if(!active())return;
+   if(result){display(result);return}
   }
   const tmp=make('canvas'),max=Math.max(w,h)""")
-    once("  status('本机识别完成 · '+result.lang+'　请对照上图校对。');","""  if(isCode && window.CudaScan)window.CudaScan.review({text:result.text,original:result.text,notes:['本次使用 Windows 识别，请特别核对符号和缩进。']});
+    once("  const answer=await fetch('/api/ocr/'+$('scanKind').value,","""  const answer=await fetch('/api/ocr/'+(isCode?'code':'text'),""")
+    once("  if(!answer.ok||!result.ok)throw Error(result.error||'请换用清晰的题面。');","""  if(whole&&window.CudaScan&&$('scanEngine').value!=='windows'){
+   const win=result.ok?result.text:'';
+   if(window.ExamScan.route(win)!=='zh'||$('scanEngine').value==='english'){
+    status('整题识别 · 正在核对英文、代码和选项…');
+    const merged=await window.CudaScan.read(canvas,[x,y,w,h],active,win);
+    if(!active())return;
+    if(merged){display(merged);return}
+   }
+  }
+  if(!answer.ok||!result.ok)throw Error(result.error||'请换用清晰的题面。');""")
+    once("  status('本机识别完成 · '+result.lang+'　请对照上图校对。');","""  if((isCode||whole)&&window.CudaScan)window.CudaScan.review({text:result.text,original:result.text,notes:['本次使用 Windows 识别，请核对数字、符号和缩进。']});
   status('Windows 本机识别 · '+result.lang+'　请对照上图校对。');""")
     once('  ticket++;canvas.width=canvas.height=1;', '  window.CudaScan?.clear();ticket++;canvas.width=canvas.height=1;')
     return html.encode('utf8')
