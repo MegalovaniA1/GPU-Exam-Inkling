@@ -116,6 +116,11 @@ def main():
     rc = subprocess.run([sys.executable, "-IB", "-X", "utf8", "tools/selfcheck.py", "--files"], cwd=dst).returncode
     if rc:
         raise ValueError(f"解压后自检失败。请核对 {dst}，不要在不完整的目录内继续。")
+    # Keep every byte of the original package intact. The extra UI has a separate manifest.
+    if not (ROOT/'install_ocr.py').is_file() or not (ROOT/'CUDA-OCR/checksums.json').is_file():
+        raise ValueError("原课程文件已解压。仓库缺少 CUDA-OCR，请更新仓库并单独运行 install_ocr.py --root 指向此安装位置，无需重复解压。")
+    if subprocess.run([sys.executable, "-IB", "-X", "utf8", str(ROOT/'install_ocr.py'), "--root", str(dst)]).returncode:
+        raise ValueError("原课程文件已解压，截图增强安装尚未完成。请核对报错后单独运行 install_ocr.py，无需重复解压。")
     print(f"完成。下一步请进入 {dst}，在联网状态下运行 01_联网准备模型.cmd。")
     return 0
 

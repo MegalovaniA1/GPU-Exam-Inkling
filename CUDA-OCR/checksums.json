@@ -1,0 +1,18 @@
+{
+  "25_CUDA截图增强_4K.cmd": "4c829c6b638b81e53bc334892b4c17de6661776614c83e0f1e1501f644005d7e",
+  "26_CUDA截图增强_8K.cmd": "e32459c29b1ab05f3c8abc15f5bfa019758d140202ed040ebad22136064d533c",
+  "glyph.js": "70e76ac964139a285fe65db19708a7932f56af25f5fa350f2ae1aa92b9671ab3",
+  "ocr.css": "93ff985f4f03fb7b805ffdb130b03515a101bb637ac3dc51eb0507da708742b8",
+  "ocr.js": "bfe86c501b9fd8a5137e3ea77b86707ec52b69410788f07e532fa734afcfc72a",
+  "ocr_app.py": "1b9974b1b0a8ca6ba077baf50f29420b1d237ab7809fa0c0e4d25ce1d71e0b95",
+  "recognise.js": "21e8ced80b3c370894c7c1adc3094ed9b303de7fa9cb1b96b27c0d8463b90663",
+  "vendor/eng.traineddata.gz": "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91",
+  "vendor/LICENSE-core.txt": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+  "vendor/LICENSE-tesseractjs.md": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+  "vendor/tesseract-core-lstm.wasm.js": "eef5f8b2f8e20e150680b20adaec4a60babafee3adbe8a94583c81fee46e8680",
+  "vendor/tesseract.min.js": "000c27d9cd0def655f77b36c72a389c0ab13793aa31cb4d7aab56d09c0afbc7e",
+  "vendor/tesseract.min.js.LICENSE.txt": "cdf963ced7d25a0f98901a547647b4d6e2dbe0197fd78c87a059a87b0e542fe2",
+  "vendor/THIRD-PARTY.txt": "e2acd47d936fc1f803444e5ac29cf60abb4ed7244fc0797ab1ee30a8aa71a304",
+  "vendor/worker.min.js": "576b7df7e3393e137e51849357c9adb53fe7ac1bb69bfa06cf3d61520f182c6d",
+  "vendor/worker.min.js.LICENSE.txt": "45f54171aeaa1d10c0c1a66f374b7bba1f02472b1487fbe892eec04f840002ac"
+}

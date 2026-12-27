@@ -1,0 +1,20 @@
+#scanPane #scanEngine{background:#fff;border-color:#96c7bc;color:#154e46;font-weight:600}
+#scanPane .scan-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:7px 0}
+#scanPane .scan-tools .btn{font-size:14px}
+#scanPane #scanVerify{color:#096a5c;font-size:14px;overflow-wrap:anywhere}
+#scanPane #scanVerify[data-bad]{color:#96441c}
+#scanPane #scanText{tab-size:4;min-height:140px;line-height:1.5}
+#scanPane #scanRisk{padding:9px 12px 11px;border:1px solid #ddceae;border-radius:8px;background:#fffaf0;margin:10px 0;min-width:0}
+#scanRisk .review-title{font-size:14px;font-weight:650;color:#78481c}
+#scanRisk .review-note{font-size:14px;line-height:1.6;color:#774118;overflow-wrap:anywhere}
+#scanRisk .review-body{max-height:166px;overflow:auto;margin-top:5px}
+#scanRisk .review-line{display:flex;align-items:baseline;min-width:100%;background:transparent;text-align:left;border:0;padding:3px 0;color:#293c44;gap:8px;width:fit-content;font:14px/1.4 Consolas,monospace}
+#scanRisk .review-line:hover,#scanRisk .review-line:focus{background:#f2ead7}
+#scanRisk .review-line>span{min-width:32px;color:#88521e;border-right:1px solid #d6c6a7;text-align:right;padding-right:6px}
+#scanRisk code{white-space:pre;tab-size:4;font:inherit}
+#scanRisk mark{color:#803210;background:#ffe0a6;border-radius:2px}
+#scanRisk mark.err{color:#9c311d;background:#ffd4c5;text-decoration:underline}
+#scanRisk summary{font-size:13px;color:#735327}
+#scanRisk pre{overflow:auto;max-height:165px;font:14px/1.5 Consolas,monospace;white-space:pre;tab-size:4}
+#scanPane #scanRisk[hidden],#scanPane #scanEngine[hidden]{display:none}
+#scanPane #scanText:focus{outline:2px solid #0c8879;outline-offset:2px}
