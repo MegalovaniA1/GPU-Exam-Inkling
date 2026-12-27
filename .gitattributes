@@ -1,1 +1,4 @@
 parts/*.part* filter=lfs diff=lfs merge=lfs -text
+GPUExam-Check/*.cmd text eol=crlf
+GPUExam-Check/*.py text eol=lf
+GPUExam-Check/*.txt text eol=lf
