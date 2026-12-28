@@ -6,3 +6,7 @@ CUDA-OCR/** -text
 CUDA-OCR/vendor/** linguist-vendored
 CUDA-OCR/*.cmd whitespace=cr-at-eol
 CUDA-OCR/glyph.js whitespace=cr-at-eol
+
+ExamDF/** -text
+Independent39.zip -text
+ExamDF/papers/*.json whitespace=cr-at-eol

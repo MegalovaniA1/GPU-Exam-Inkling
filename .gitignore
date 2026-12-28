@@ -1,0 +1,8 @@
+/df-results/
+/GPUExam/
+*.gguf
+*.safetensors
+**/models/blobs/
+**/__pycache__/
+*.log
+.env
