@@ -1,0 +1,81 @@
+"""Run the existing Windows installation steps in order, with explicit model download."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def step(label, script, *args, cwd=HERE):
+    print('\n' + label, flush=True)
+    subprocess.run([sys.executable, '-IB', '-X', 'utf8', str(script), *map(str, args)],
+                   cwd=cwd, check=True)
+
+
+def ocr_languages(root):
+    exe = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    try:
+        response = subprocess.run(
+            [str(exe), '-NoLogo', '-NoProfile', '-NonInteractive', '-File',
+             str(root/'ocr_windows.ps1'), '-Mode', 'status'], cwd=root, check=True,
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=35)
+        info = json.loads(response.stdout)
+        languages = info.get('languages', [])
+        print('Windows OCR 语言', ', '.join(languages) or '无')
+        if info.get('ok') and any(x.lower().startswith('zh') for x in languages):
+            return True
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        print('无法读取 Windows OCR 语言。', exc)
+    print('中文 OCR 尚未确认。请在联网时检查系统的中文 OCR 语言功能和脚本权限。')
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser(description='使用本包原有安装器准备独立答题版。不会修改系统设置或启动答题服务。')
+    ap.add_argument('--root', required=True, type=Path, help='安装目录，例如 D:\\GPUExam')
+    ap.add_argument('--download', action='store_true', help='允许从指定的模型仓库下载缺失文件，并续传已有分片')
+    opts = ap.parse_args()
+    if sys.platform != 'win32' or sys.version_info < (3, 12) or sys.maxsize <= 2**32:
+        sys.exit('请使用 Windows 64 位 Python 3.12 或 3.13，含 Tcl/Tk。')
+    import tkinter
+    print('安装解释器', sys.executable, sys.version.split()[0], 'Tk', tkinter.TkVersion)
+    root = opts.root.absolute()
+    if root.resolve() != root or root.is_junction() or root == HERE or HERE.is_relative_to(root):
+        sys.exit('请选择独立、本地、未重定向的安装目录，不能与下载目录相同。')
+    if not root.parent.is_dir():
+        sys.exit('请先准备好安装目录的父目录。')
+    if os.path.lexists(root) and not (root/'run.cmd').is_file():
+        sys.exit('目录已存在且没有 run.cmd。请保留原目录，另选一个不存在的目录。')
+    print('安装分区剩余 %.2f GiB' % (shutil.disk_usage(root.parent).free / 2**30))
+    with tempfile.TemporaryDirectory(dir=root.parent, prefix='.gpu-setup-') as temp:
+        os.environ.update(TEMP=temp, TMP=temp, TMPDIR=temp, PYTHONDONTWRITEBYTECODE='1')
+        step('检查 D/F 卷的题面、答案和评分器', 'ExamDF/retest.py', 'check')
+        if not root.exists():
+            step('解压基础包，安装 OCR', 'prepare.py', '--dest', root)
+        step('安装独立答题组件', 'install_39.py', '--root', root)
+        step('检查安装后的文件', 'install_39.py', '--root', root, '--check')
+        languages_ok = ocr_languages(root)
+        if opts.download:
+            step('下载缺失的权重，已有文件先核验', 'setup/models.py', 'download', cwd=root)
+        step('核验两种模型的完整文件', 'setup/models.py', 'verify', cwd=root)
+    print('\n文件和权重准备完毕。还需按 README 第 4 节运行本机实测。')
+    if not languages_ok:
+        print('保留中文截图识别待核实项。键盘输入不依赖 Windows OCR。')
+    with socket.socket() as sock:
+        sock.settimeout(1)
+        if sock.connect_ex(('127.0.0.1', 18766)) == 0:
+            print('18766 已有服务。先保存需要的内容、退出旧窗口，避免打开另一份安装。')
+    print('测试后使用', root/'39_独立答题.cmd')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ImportError, ValueError, subprocess.SubprocessError) as exc:
+        sys.exit('准备中止。保留当前文件，按上方报错排查后继续。\n' + str(exc))
