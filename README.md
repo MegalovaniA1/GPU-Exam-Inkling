@@ -67,6 +67,14 @@ if ($LASTEXITCODE) { throw '准备未完成。先排查具体报错，保留现�
 
 去掉 `--download` 可全程使用本地已有模型，缺少文件时会明确停止。安装完成仅表示文件就绪，也要看中文 OCR 语言检查的提示和后续真机测试。
 
+如果主模型下载长期没有进度，先按 Ctrl+C 停止本次下载，等命令退出后再用下面这条命令续传。保留原路径和 .part 文件，不要同时开两份。小分片模式只改变主模型的传输方式，每次最多并行下载 4 段，每段 8 MiB。仍由原安装器核对完整文件的大小与 SHA-256，校验通过才会生成正式模型文件。
+
+~~~powershell
+Set-Location -LiteralPath $repo
+python -IB -X utf8 .\first_start.py --root $app --download --small-parts
+if ($LASTEXITCODE) { throw '续传未完成，请保留已有分片并查阅 docs/models.md' }
+~~~
+
 ### 需要分步安装时
 
 **只运行 prepare.py 得到的是基础包和 OCR，还要运行 install_39.py。**
