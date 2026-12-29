@@ -6,6 +6,10 @@
 
 **整卷答题**支持拖入 Word（`.docx`）、PDF、图片和 JSON。先核对拆题结果，再勾选需要作答的题目。可暂停、续答和导出。新安装的「我的试卷」为空，练习用的 D、F 卷在 `ExamDF/papers/` 里。
 
+**下载电子测试卷**　[B 卷（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.29.2/GPU-B.json) · [C 卷基础计算版（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.29.2/GPU-C.json) · [做完后核对答案](PracticeBC/answers.md)
+
+两份题面均不含答案，已保留共用代码和图示。每卷 45 道单选、5 道多选，每题 2 分。下载后在首页点「上传电子卷」，一次导入一份 JSON，预览应有 50 题。核对题面后勾选要答的题，再点开始。已安装的用户只需下载试卷，无需重新安装或导入知识库。
+
 一个仓库提供全部功能。完整包包含 15 个课程分片、讲义及原图、往年题、CUDA 和 CANN 资料、OCR、计算工具与测试卷。解压后首次运行由安装器联网准备环境和模型（两份权重共约 12.30 GB）。使用完整包无需 Git、Git LFS 或 GitHub 登录。
 
 请遵守课程和考试对本地模型、拍照及资料使用的规定。课程讲义、试题与图片保留原作者权利。使用 [CANN 资料](https://gitcode.com/cann/cann-learning-hub) 前请阅读[随附许可](docs/CANN-LICENSE.txt)，尤其是第 2、3 节对华为 AI 处理器及相关软件开发用途的限定。完整许可、第三方声明及各子目录的来源声明随资料保留在安装目录的 `cann/` 下。请勿在公开反馈中附上考卷、照片、运行目录或登录凭据。
