@@ -66,7 +66,7 @@ def request(port,path,body=None):
         raw=res.read()
         if res.status!=200:
             raise RuntimeError(f'本地 {path} 返回 {res.status}，请检查配置与资源余量。')
-        if path=='/':
+        if path in ('/','/paper'):
             return raw.decode('utf8')
         if path=='/api/ask':
             for line in raw.splitlines():
@@ -142,7 +142,18 @@ def serve(root,system,backend,args):
             ocr_error=exc
             print(f'识别功能未通过自检。{exc} 仍可使用文字答题。')
     engine=app.ReaderEngine(args.ctx)
+    papers=None
+    printer=None
     try:
+        import paper_web
+        import ocr_setup
+        if ocr_setup.prepare(HOME,offline=args.offline or args.check):
+            import printed_exam
+            printer=printed_exam.Reader(HOME/'exam-ocr')
+            print('印刷选择题识别已就绪，按需使用 CPU。',flush=True)
+        else:
+            print('当前使用系统 OCR 和原代码识别。',flush=True)
+        papers=paper_web.install(app,cam.single.simple,engine,HOME/'paper-current.json',printer)
         engine.set_mode('lean' if args.lean else 'resident')
         with app.web(engine,0 if test else args.port) as srv:
             srv.attached=False
@@ -152,8 +163,10 @@ def serve(root,system,backend,args):
             info=request(port,'/api/home')
             html=request(port,'/')
             if (not info.get('independent_questions') or info['count']!=1422 or
-                    not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion','portable-backend'))):
+                    not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion','portable-backend','paperOpen'))):
                 raise RuntimeError('单题服务、讲义或拍照页面检查失败。')
+            if '/paper.js' not in request(port,'/paper'):
+                raise RuntimeError('整卷答题页面检查失败。')
             print(f'本机独立答题页面通过。实际选择 {info["backend"].upper()}，{info["ctx"]//1024}K。',flush=True)
             if info.get('backend_notice'):print(info['backend_notice'])
             if args.smoke:
@@ -163,12 +176,16 @@ def serve(root,system,backend,args):
             elif test:
                 print('文件与页面已检查。请用 --offline --smoke 验证真实问答。')
             else:
-                print('答题地址',url,'  关闭此终端或按 Ctrl+C 结束。',flush=True)
+                print('单题和资料库',url,'\n整卷答题',url+'paper','  关闭此终端或按 Ctrl+C 结束。',flush=True)
                 if not args.no_browser:webbrowser.open(url)
                 while True:time.sleep(1)
             if ocr_error:
                 raise RuntimeError('上述测试已执行，但 OCR 自检未通过。'+str(ocr_error))
     finally:
+        if printer is not None:
+            printer.close()
+        if papers is not None:
+            papers.close()
         engine.close()
 
 def main():

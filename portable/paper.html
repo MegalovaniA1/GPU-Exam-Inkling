@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="paper-key" content="__PAPER_KEY__">
+<title>整卷答题 · GPU 架构与编程</title>
+<link rel="stylesheet" href="/paper.css">
+<script defer src="/choice_guard.js"></script>
+<script defer src="/print_pass.js"></script>
+<script defer src="/paper_pdf.js"></script>
+<script defer src="/paper.js"></script>
+</head>
+<body>
+<header><div class="wrap bar"><div class="brand"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 3h16v18H4zM7 8l1 1 2-2m2 1h5M7 13l1 1 2-2m2 1h5M7 17h10"/></svg> 整卷答题</div>
+  <label class="libraryPicker" id="libraryBox" hidden>我的试卷<select id="library" aria-label="我的试卷"><option value="">暂无试卷</option></select></label>
+  <a href="/" target="_blank" rel="noopener">单题答题 ↗</a>
+</div></header>
+<main class="wrap">
+<section class="settings" id="settings" hidden>
+ <div class="toggle">上下文 <span class="segment"><button data-ctx="4096">4K</button><button data-ctx="8192">8K</button></span></div>
+ <div class="toggle">内存模式 <span class="segment"><button data-mode="resident">常驻</button><button data-mode="lean">省内存</button></span></div>
+ <span id="machine" class="muted">连接本机中…</span>
+</section>
+<div id="error" role="alert" hidden></div>
+<div id="note" role="status" hidden></div>
+<section id="importer" class="panel" hidden>
+ <h1>上传电子试卷</h1>
+ <p class="muted">先核对题面，再勾选要答的题。文件只在本机处理。</p>
+ <button class="danger" id="damaged" hidden>清空无法读取的进度</button>
+ <label id="drop" for="file" tabindex="0" role="button">
+   <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+   <strong>选择文件或拖到这里</strong>
+   <span>PDF、Word、图片、文本或题面 ZIP</span>
+ </label>
+ <input hidden type="file" id="file" accept=".txt,.md,.markdown,.html,.htm,.docx,.json,.jsonl,.ndjson,.zip,.pdf,.png,.jpg,.jpeg,.webp">
+ <p id="loading" aria-live="polite"></p><button id="cancel" hidden>取消识别</button>
+ <details id="pastePanel"><summary>粘贴整卷文字</summary>
+  <div class="paste">
+   <textarea id="whole" rows="7" aria-label="整卷文字" placeholder="1. 【单选】第一道题…&#10;A. …&#10;B. …&#10;C. …&#10;D. …&#10;&#10;2. 下一道题…" spellcheck="false"></textarea>
+   <button id="parse" class="primary">拆题并预览</button>
+  </div>
+ </details>
+ <div class="row fileHelp">
+   <details><summary>格式和限制</summary>
+    <p>PDF（最多 80 页）、PNG、JPEG、WebP 限 32 MiB。DOCX、TXT、Markdown、HTML、JSON、JSONL 和题面 ZIP 限 16 MiB。每卷最多 300 题。</p>
+    <p>建议使用纯题面。扫描页、图表和公式需对照原卷校对。</p>
+   </details>
+   <button id="back" hidden>继续上次试卷 →</button>
+ </div>
+</section>
+<section id="desk" hidden>
+ <div class="panel titlePanel">
+  <div class="row">
+    <div class="actions stats"><strong id="progress"></strong><span id="selection"></span><span id="saveHint" aria-live="polite"></span></div>
+    <div class="actions tools">
+     <button id="change">上传新卷</button>
+     <details id="more">
+      <summary>更多</summary>
+      <div class="optionsPanel">
+       <label>卷名 <input id="title" aria-label="试卷名称" maxlength="160"></label>
+       <div class="actions"><label><input id="verify" type="checkbox" checked>自动验算</label><label><input id="rag" type="checkbox">参考讲义</label></div>
+       <div class="actions"><button id="csv">导出 CSV</button><button id="json">导出 JSON</button></div>
+       <div class="row"><button id="save">保存进度</button><button id="clear" class="danger">删除本卷</button></div>
+      </div>
+     </details>
+     <button id="copy" hidden>复制答案</button>
+     <button id="pause" hidden>本题结束后暂停</button>
+     <button id="start" class="primary">开始答题</button>
+    </div>
+  </div>
+  <div id="live" class="muted" aria-live="polite" hidden></div>
+  <progress id="meter" value="0" max="1" hidden></progress>
+  <div id="warning" class="warn" hidden></div>
+ </div>
+ <div id="work">
+  <section class="panel card">
+   <div class="row listHeading">
+    <h2>题目</h2>
+    <div class="actions">
+     <select id="filter" aria-label="筛选题目" title="只改变显示的题目">
+      <option value="all">全部</option><option value="selected">已勾选</option>
+      <option value="unchecked">未核对</option><option value="todo">未完成</option>
+      <option value="review">待复核</option><option value="marked">已标记</option>
+     </select>
+     <select id="bulk" aria-label="批量选择题目">
+      <option value="">批量选题</option>
+      <option value="all">全选</option><option value="none">全不选</option><option value="invert">反选</option>
+      <option value="range">按题号选择</option><option value="todo">只选未答</option>
+      <option value="review">只选待复核</option><option value="unchecked">只选未核对</option>
+     </select>
+    </div>
+   </div>
+   <div id="numbers" role="group" aria-label="勾选答题，点击题干查看"></div>
+  </section>
+  <section class="panel editor">
+   <div class="row">
+    <h2 id="position">题面</h2>
+    <div class="actions"><button id="editToggle" aria-controls="editPanel" aria-expanded="false">编辑题面</button><button id="prev">上一题</button><button id="next">下一题</button></div>
+   </div>
+   <p id="qwarn" class="warn" hidden></p>
+   <pre id="questionView"></pre>
+   <div id="editPanel" hidden>
+    <div class="actions meta">
+     <label>题号 <input type="text" id="number" maxlength="48"></label>
+     <select id="kind" aria-label="题型"><option>自动</option><option>单选</option><option>多选</option><option>不定项</option><option>问答</option></select>
+     <small id="len"></small>
+    </div>
+    <textarea id="question" aria-label="题干、代码与选项" spellcheck="false" rows="10"></textarea>
+    <div class="actions edit"><button id="insert">插入题</button><button id="split">光标处拆分</button><button id="merge">合并下一题</button><button id="remove" class="danger">删除</button></div>
+   </div>
+   <details id="original" hidden><summary>查看原始题面</summary><pre id="originalText"></pre></details>
+   <div class="row paperActions">
+    <div class="actions"><label><input type="checkbox" id="reviewed">已核对</label><label><input type="checkbox" id="flag">标记复核</label></div>
+    <button id="retry">只答本题</button>
+   </div>
+   <section id="answerBlock" hidden>
+    <div class="answerLine"><span>回答</span><pre id="answer"></pre></div>
+    <details id="answerDetails"><summary>作答详情</summary><p id="answerMeta" class="caption"></p><div id="check"></div></details>
+    <details id="last" hidden><summary>历史回答</summary><pre id="oldAnswer"></pre></details>
+   </section>
+  </section>
+ </div>
+</section>
+</main>
+</body>
+</html>

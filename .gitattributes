@@ -1,4 +1,7 @@
 parts/*.part* filter=lfs diff=lfs merge=lfs -text
+# Keep local installations, saved exam papers and answers out of distribution archives.
+/.portable export-ignore
+/.portable/** export-ignore
 GPUExam-Check/*.cmd text eol=crlf
 GPUExam-Check/*.py text eol=lf
 GPUExam-Check/*.txt text eol=lf
