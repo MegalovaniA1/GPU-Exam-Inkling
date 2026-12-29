@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import course_parts as cp
@@ -40,9 +40,14 @@ class Objects(unittest.TestCase):
     def batch(self):
         return Response(json.dumps({'objects': [self.ticket]}).encode())
 
+    def denied(self, status=401):
+        res = Response()
+        res.status = status
+        return res
+
     def test_offline_and_existing(self):
         with self.assertRaisesRegex(RuntimeError, '离线'):
-            cp.ensure(self.repo, offline=True)
+            cp.ensure(self.repo, offline=True, login=True)
         self.part.write_bytes(self.content)
         cp.ensure(self.repo)
         cp.ensure(self.repo, offline=True)
@@ -59,16 +64,66 @@ class Objects(unittest.TestCase):
 
     def test_zip_download(self):
         self.conn.getresponse.side_effect = [self.batch(), Response(self.content)]
-        cp.ensure(self.repo)
+        with patch.object(cp.shutil, 'which', return_value=None):
+            cp.ensure(self.repo)
+        self.cmd.assert_not_called()
         self.assertEqual(self.part.read_bytes(), self.content)
         self.assertEqual([c.args[0] for c in self.http.call_args_list],
                          ['github.com', 'github-cloud.githubusercontent.com'])
         batch, download = self.conn.request.call_args_list
         self.assertEqual(batch.args[:2], ('POST', f'/{cp._SLUG}.git/info/lfs/objects/batch'))
         self.assertEqual(json.loads(batch.args[2])['operation'], 'download')
-        self.assertIn('Authorization', batch.args[3])
+        self.assertNotIn('Authorization', batch.args[3])
         self.assertEqual(download.args, ('GET', '/lfs?x=private'))
         self.assertFalse(download.kwargs)
+
+    def test_no_login_needed_even_with_flag(self):
+        self.conn.getresponse.side_effect = [self.batch(), Response(self.content)]
+        auth = MagicMock()
+        with patch.dict(sys.modules, {'gh_login': auth}):
+            cp.ensure(self.repo, login=True)
+        auth.sign_in.assert_not_called()
+        self.cmd.assert_not_called()
+
+    def test_authorized_cli_fallback(self):
+        self.conn.getresponse.side_effect = [self.denied(403), self.batch(), Response(self.content)]
+        cp.ensure(self.repo)
+        self.cmd.assert_called_once_with(['gh', 'auth', 'token', '--hostname', 'github.com'], self.repo)
+        public, authorized, download = self.conn.request.call_args_list
+        self.assertNotIn('Authorization', public.args[3])
+        self.assertIn('Authorization', authorized.args[3])
+        self.assertEqual(len(download.args), 2)
+        self.assertFalse(download.kwargs)
+        self.assertEqual(self.part.read_bytes(), self.content)
+
+    def test_explicit_browser_fallback(self):
+        self.ticket['error'] = {'code': 401}
+        restricted = self.batch()
+        del self.ticket['error']
+        self.conn.getresponse.side_effect = [restricted, self.batch(), Response(self.content)]
+        auth = MagicMock()
+        auth.sign_in.return_value = b'dummy'
+        with patch.dict(sys.modules, {'gh_login': auth}):
+            cp.ensure(self.repo, login=True)
+        auth.sign_in.assert_called_once_with(self.repo)
+        self.cmd.assert_not_called()
+        self.assertEqual(self.part.read_bytes(), self.content)
+
+    def test_service_failure_never_requests_credentials(self):
+        self.conn.getresponse.side_effect = [self.denied(503)] * 3
+        with self.assertRaises(RuntimeError):
+            cp.ensure(self.repo)
+        self.cmd.assert_not_called()
+        self.assertEqual(self.part.read_bytes(), self.pointer)
+
+    def test_wrong_oid_never_requests_credentials(self):
+        self.ticket['oid'] = '0' * 64
+        self.ticket['error'] = {'code': 401}
+        self.conn.getresponse.return_value = self.batch()
+        with self.assertRaisesRegex(ValueError, '清单不一致'):
+            cp.ensure(self.repo)
+        self.cmd.assert_not_called()
+        self.assertEqual(self.part.read_bytes(), self.pointer)
 
     def test_invalid_body_retry_atomic(self):
         self.conn.getresponse.side_effect = [self.batch(), Response(b''), self.batch(),
@@ -88,12 +143,15 @@ class Objects(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cp.ensure(self.repo)
         self.assertTrue(all(c.args[0] == 'github.com' for c in self.http.call_args_list))
+        self.cmd.assert_not_called()
 
     def test_missing_auth(self):
         self.cmd.return_value = b''
-        with self.assertRaisesRegex(RuntimeError, 'gh auth login'):
+        self.conn.getresponse.return_value = self.denied()
+        with self.assertRaisesRegex(RuntimeError, '--login'):
             cp.ensure(self.repo)
-        self.http.assert_not_called()
+        self.assertNotIn('Authorization', self.conn.request.call_args.args[3])
+        self.assertEqual(self.part.read_bytes(), self.pointer)
 
     def test_git_repo(self):
         (self.repo / '.git').mkdir()

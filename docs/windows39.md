@@ -4,7 +4,7 @@
 
 在 Windows 上使用 Inkling 2 Mini 逐题答题，支持课程讲义、离线截图校对、CUDA 代码阅读与计算验算。默认运行 **39_独立答题.cmd**，在浏览器里切换 4K / 8K 和常驻 / 省内存。主模型和向量模型由接收机下载。
 
-> 本仓库用于私有设备间迁移。基础包含课程讲义、往年题面与图片。不要将本仓库、分片、原始材料或完整 Git 历史公开转发。访问出现 404 时，先让使用者在本机登录有读取权限的账号，不要在聊天中发送令牌。
+> 课程材料及第三方组件的用途与许可见[仓库首页](../README.md)。若需要完整分片，请优先下载同一仓库 [Releases 中的完整包](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest)。
 
 ## 给接收机 AI 的任务
 
@@ -39,7 +39,7 @@ nvidia-smi --query-gpu=name,driver_version,memory.total,memory.free --format=csv
 ~~~powershell
 if (!(Test-Path -LiteralPath $repo)) {
     git -c lfs.concurrenttransfers=3 clone --depth 1 https://github.com/MegalovaniA1/GPU-Exam-Inkling.git $repo
-    if ($LASTEXITCODE) { throw '克隆失败，请先核对私库权限、网络和磁盘空间' }
+    if ($LASTEXITCODE) { throw '克隆失败，请先核对仓库地址、网络和磁盘空间' }
 } else {
     if ((git -C $repo remote get-url origin) -notin @('https://github.com/MegalovaniA1/GPU-Exam-Inkling.git','git@github.com:MegalovaniA1/GPU-Exam-Inkling.git')) { throw '请核对仓库来源' }
     if ((git -C $repo branch --show-current) -ne 'main' -or (git -C $repo status --porcelain)) { throw '保留本地改动，另选新目录' }

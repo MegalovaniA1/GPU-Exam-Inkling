@@ -1,4 +1,4 @@
-"""Materialize this private repository's 15 LFS objects, never the model weights."""
+"""Materialize the 15 public course LFS objects without requiring Git or login."""
 import base64
 import hashlib
 import http.client
@@ -19,10 +19,16 @@ _CANN = {
     'CANN39.zip.part02': ('0a8198ae774ccee24a7fccf3d867695289befdd33a94085837979a899729064f', 90510409),
 }
 _HELP = (
-    '请在本机用可读该私库的账号登录 GitHub CLI（gh auth login --hostname github.com）后重试。'
+    '如果匿名访问受限，可给安装命令加 --login，用浏览器授权，或在已安装的 GitHub CLI 中'
+    '执行 gh auth login --hostname github.com 后重试。'
     '也可以用已配置的 Git LFS 在新目录克隆 '
     + _ORIGIN + ' 并执行 git lfs pull。不要在聊天中发送令牌。'
 )
+_RESTRICTED = (401, 403, 404, 429)
+
+
+class _Restricted(ValueError):
+    """Only a GitHub Batch API access restriction may trigger an auth fallback."""
 
 
 def _specs(repo):
@@ -75,7 +81,7 @@ def _pull(repo, missing):
     remote = _command(['git', 'remote', 'get-url', 'origin'], repo)
     origins = (_ORIGIN, f'git@github.com:{_SLUG}.git', f'ssh://git@github.com/{_SLUG}.git')
     if remote not in {url.encode() for v in origins for url in (v, v.removesuffix('.git'))}:
-        raise ValueError('下载目录的 Git 远端与原私库不同，保留现场。' + _HELP)
+        raise ValueError('下载目录的 Git 远端与原仓库不同，保留现场。' + _HELP)
     if not _command(['git', 'lfs', 'version'], repo):
         return
     # Restrict LFS to the expected endpoint AND the HEAD blobs we verified.
@@ -97,17 +103,26 @@ def _ticket(token, oid, size):
     # A single scoped request per object keeps expiring storage URLs fresh.
     data = {'operation': 'download', 'transfers': ['basic'], 'objects': [{'oid': oid, 'size': size}]}
     mime = 'application/vnd.git-lfs+json'
-    auth = base64.b64encode(b'x-access-token:' + token).decode('ascii')
+    headers = {'Accept': mime, 'Content-Type': mime}
+    if token:
+        headers['Authorization'] = 'Basic ' + base64.b64encode(b'x-access-token:' + token).decode('ascii')
     conn = http.client.HTTPSConnection('github.com', timeout=40)
     try:
-        conn.request('POST', f'/{_SLUG}.git/info/lfs/objects/batch', json.dumps(data).encode(),
-                     {'Accept': mime, 'Content-Type': mime, 'Authorization': 'Basic ' + auth})
+        conn.request('POST', f'/{_SLUG}.git/info/lfs/objects/batch', json.dumps(data).encode(), headers)
         response = conn.getresponse()
+        if not token and response.status in _RESTRICTED:
+            raise _Restricted(f'GitHub LFS 匿名访问受限（HTTP {response.status}）。')
+        if 500 <= response.status <= 599:
+            raise OSError('GitHub LFS 暂时不可用。')
         if response.status != 200:
-            raise ValueError(f'GitHub 未授权下载课程分片或配额受限（HTTP {response.status}）。' + _HELP)
+            raise ValueError(f'GitHub LFS 请求失败（HTTP {response.status}），请核对访问权限和配额。')
         records = json.loads(response.read(65536))['objects']
         obj, = records
-        if obj['oid'] != oid or obj['size'] != size or 'error' in obj:
+        if obj['oid'] != oid or obj['size'] != size:
+            raise ValueError('GitHub LFS 返回的对象与本地清单不一致。')
+        if 'error' in obj:
+            if not token and obj['error'].get('code') in _RESTRICTED:
+                raise _Restricted('GitHub LFS 限制了匿名访问。')
             raise ValueError('GitHub LFS 对象不可用，请核对仓库权限和配额。')
         part = obj['actions']['download']
         u = urlsplit(part['href'])
@@ -176,14 +191,18 @@ def ensure(repo: Path, *, offline: bool = False, login: bool = False) -> None:
     missing = {k: v for k, v in missing.items() if _pending(parts / k, v)}
     if not missing:
         return
-    if login:
-        from gh_login import sign_in
-        token=sign_in(repo)
-    else:
-        token = _command(['gh', 'auth', 'token', '--hostname', 'github.com'], repo)
-    if not token or not token.isascii() or any(c <= 32 for c in token):
-        raise RuntimeError(f'还有 {len(missing)} 个未下载的 Git LFS 分片。请在联网安装命令后加 --login，'
-                           '由安装器准备 GitHub CLI 并由本人在浏览器登录。' + _HELP)
+    token = None
     for i, (name, spec) in enumerate(missing.items(), 1):
         print(f'GitHub LFS 课程分片 {i}/{len(missing)}  {name}', flush=True)
-        _download(parts / name, spec, token)
+        try:
+            _download(parts / name, spec, token)
+        except _Restricted as denied:
+            # ZIP users normally never need Git, a token, or even the gh executable.
+            if login:
+                from gh_login import sign_in
+                token = sign_in(repo)
+            else:
+                token = _command(['gh', 'auth', 'token', '--hostname', 'github.com'], repo)
+            if not token or not token.isascii() or any(c <= 32 for c in token):
+                raise RuntimeError(str(denied) + _HELP) from None
+            _download(parts / name, spec, token)

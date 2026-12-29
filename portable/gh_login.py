@@ -1,4 +1,4 @@
-"""Explicit, user-initiated GitHub sign-in for a private ZIP containing LFS pointers."""
+"""Optional GitHub sign-in when anonymous LFS access is restricted."""
 import os
 from pathlib import Path
 import subprocess

@@ -2,7 +2,11 @@
 
 **Windows 和 Mac 共用本仓库。** 首次联网安装，之后在本机浏览器使用。主模型为 Inkling 2 Mini，向量模型为 Qwen3 Embedding 0.6B。默认 4K、常驻、每题独立作答，保留 8K、省内存、原课件、可选检索、自由对话、计算验算、截图与拍照校对。
 
-> 私有课程资料仅用于获授权设备。请勿公开仓库、历史、课程分片和题目图片。模型由接收机从原始发布源下载。不要把令牌、登录码、整份考卷或运行目录发送到聊天中。
+**[下载完整安装包（约 1.93 GB）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest/download/GPU-Exam-Inkling.zip)** · [发布记录与 SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest) · [安装和自测](#install)
+
+一个仓库提供全部功能。完整包包含 15 个课程分片、讲义及原图、往年题、CUDA 和 CANN 资料、OCR、计算工具与测试卷。解压后首次运行由安装器联网准备环境和模型（两份权重共约 12.30 GB）。使用完整包无需 Git、Git LFS 或 GitHub 登录。
+
+请遵守课程和考试对本地模型、拍照及资料使用的规定。课程讲义、试题与图片保留原作者权利。使用 [CANN 资料](https://gitcode.com/cann/cann-learning-hub) 前请阅读[随附许可](docs/CANN-LICENSE.txt)，尤其是第 2、3 节对华为 AI 处理器及相关软件开发用途的限定。完整许可、第三方声明及各子目录的来源声明随资料保留在安装目录的 `cann/` 下。请勿在公开反馈中附上考卷、照片、运行目录或登录凭据。
 
 ## 致谢
 
@@ -15,7 +19,7 @@
 
 ## 给负责安装的 AI
 
-先确认操作系统、芯片架构、磁盘空间和私库读取权限。只支持下表两种系统。先保留已有部署，进入本仓库的下载目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。遇到需要账号授权、系统权限或 Apple 许可的操作交给用户本人。测试通过后执行 `--offline`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
+先确认操作系统、芯片架构和磁盘空间。保留已有部署，优先下载上方完整包并核对 SHA-256，解压到新目录。进入含 `install.py` 的目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。涉及系统权限或 Apple 许可时交给用户本人。测试通过后执行 `--offline`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
 
 | 系统 | 启动器 | 自动选择 |
 |---|---|---|
@@ -27,13 +31,16 @@
 
 ## 1　获取仓库
 
-- 能在浏览器中打开私库时，可使用 **Code → Download ZIP**，完整解压后进入含 `install.py` 的目录。若只有 Git LFS 指针而本机还没有可用的 GitHub 登录，运行下面的 `--login` 命令。安装器会获取并校验 GitHub 官方 CLI，由你在浏览器完成登录。网页已经登录与命令行授权是两件事。
-- 已配置 Git 和 Git LFS 的设备也可以在新目录执行以下命令。若已有仓库，先核对远端和本地改动。有改动就换目录，勿强制覆盖。私库显示 404 时先检查账号权限。
+- **推荐使用 Releases 中的 `GPU-Exam-Inkling.zip`**。Windows 用 `Get-FileHash .\GPU-Exam-Inkling.zip -Algorithm SHA256`，Mac 用 `shasum -a 256 GPU-Exam-Inkling.zip`，与同一发布页的校验值比较。一致后完整解压，进入含 `install.py` 的目录，直接做第 2 节。
+- 通过 **Code → Download ZIP** 或 **Source code** 下载的是源码。若 `parts/` 中只有很小的指针文件，安装器会在联网准备时尝试匿名下载并校验缺失分片。遇到 Git LFS 配额限制时，请改用上面的完整包。
+- 已配置 Git 和 Git LFS 的设备也可在新目录执行以下命令。若已有仓库，先核对远端和本地改动。有改动就换目录，勿强制覆盖。
 
 ~~~sh
 git clone --depth 1 https://github.com/MegalovaniA1/GPU-Exam-Inkling.git
 cd GPU-Exam-Inkling
 ~~~
+
+<a id="install"></a>
 
 ## 2　首次安装、断网实测和启动
 
@@ -53,7 +60,7 @@ bash ./install.command --offline --smoke
 bash ./install.command --offline
 ~~~
 
-若第一步提示需要 GitHub 登录，改用 `.\install.cmd --login --prepare-only` 或 `bash ./install.command --login --prepare-only`，再接着做离线实测。已取得完整课程分片就不需要登录。Intel Mac 若缺少编译工具，按系统提示运行 `xcode-select --install`，安装完成后重试。Windows 若系统拦截来源不明的脚本，请先核实下载来源与本机管理要求。
+仅当源码安装提示匿名访问受限且希望继续使用该目录时，才需考虑 `.\install.cmd --login --prepare-only` 或 `bash ./install.command --login --prepare-only`。安装器会按需准备 GitHub 官方 CLI，登录由本人在浏览器完成。登录无法解决仓库配额耗尽。Intel Mac 若缺少编译工具，按系统提示运行 `xcode-select --install`，安装完成后重试。Windows 若系统拦截来源不明的脚本，请先核实下载来源与本机管理要求。
 
 也可直接双击 Windows 的 `install.cmd`，或在 Mac 上执行 `bash ./install.command`，按需补齐文件并打开网页。默认地址为 [http://127.0.0.1:18770/](http://127.0.0.1:18770/)。终端保持打开，按 Ctrl+C 停止。启动器会优先使用兼容的本地 64 位 Python 3.12/3.13，缺少时自动安装仓库专用 Python。无需修改 PATH。
 

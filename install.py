@@ -24,7 +24,7 @@ def cli():
     ap.add_argument('--root',type=Path,help='新程序目录，默认 .portable/GPUExam')
     ap.add_argument('--reuse',type=Path,help='仅复用本机原 GPUExam 中通过校验的模型')
     ap.add_argument('--offline',action='store_true',help='不访问网络获取组件或模型')
-    ap.add_argument('--login',action='store_true',help='仅在私库分片缺失时启动 GitHub 官方网页登录')
+    ap.add_argument('--login',action='store_true',help='仅当缺少分片且匿名访问受限时启动 GitHub 官方网页登录')
     ap.add_argument('--backend',choices=('auto','cuda','metal','cpu'),default='auto')
     ap.add_argument('--ctx',type=int,choices=(4096,8192),default=4096)
     ap.add_argument('--lean',action='store_true',help='从省内存模式启动')

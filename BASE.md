@@ -15,7 +15,7 @@ python -IB -X utf8 -c "import sys,struct,tkinter; print(sys.executable,sys.versi
 nvidia-smi --query-gpu=name,driver_version,memory.total,memory.free --format=csv
 ~~~
 
-首次访问私有仓库时，按 Git 的登录提示在浏览器里授权。若使用 GitHub CLI，可先执行 `gh auth status`，未登录时用 `gh auth login --web` 完成登录。下面每一步成功后再继续。已克隆过的目录可以直接进入后重试 `git lfs pull`。
+完整包使用[首页安装步骤](README.md#install)，无需 GitHub 登录。下面是旧版 Git 下载方法，每一步成功后再继续。已克隆过的目录可以直接进入后重试 `git lfs pull`。
 
 ~~~powershell
 git -c lfs.concurrenttransfers=3 clone --depth 1 https://github.com/MegalovaniA1/GPU-Exam-Inkling.git D:\GPUExam-download
