@@ -1,25 +1,54 @@
-"""Offline launcher-only patch for the three published 2026-12-29 builds."""
+"""Offline 512 MiB / one-click upgrade for the four Windows and macOS releases."""
 import argparse
-from contextlib import contextmanager
+import base64
 import hashlib
+import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import sys
 import tempfile
 
-HERE = Path(__file__).resolve().parent
-BACKUP = 'install.py.before-quickstart-20261230'
-OLD_RUNTIME = 'd86d1872a4e9fd6e0bf2c8e0ab5d30e98daea987d6911570f53158447c6417ab'
-NEW_RUNTIME = 'f87fad2f6a1fc78f7014cb12190d0fbd2dd0cb2ed3a582a5819f1529c1a42a12'
-# Version, original and patched installer SHA-256 (LF), compatible runtime.
-VERSIONS = [
-    ('v2026.12.29', '167ec7fd31586bcfa3319e4394e0d95060db227f6038ded14df67d49e12a5b86',
-     '077bc111b83a186e08e3d30d86263106a9b36e20fd5fd615a819a613a6e378cc', OLD_RUNTIME),
-    ('v2026.12.29.1', '8d632fff8173d36879a286b4a01787dd6a64b844cfd985828cb25e6cf2f2d843',
-     '2194bcb2ad6ad76a028a027bc9864019aa553a580985aad1450de6448cd40df4', OLD_RUNTIME),
-    ('v2026.12.29.2', 'd7adc0b742005ae934582cfb20afcc684986469aaf3ac91454e70415424ca02a',
-     '01992e156d08686aedc9eb6b2269be1d51332c1f81902dc33f3a1cf4fa301c01', NEW_RUNTIME),
-]
+PAYLOAD = Path(__file__).resolve().parent / 'payload'
+BACKUP = '.gpu-before-512-v1.json'
+ADAPTER = 'portable/runtime_adapter.py'
+TESTS = 'portable/runtime_tests.py'
+STAMP = '.course-install.json'
+OLD = 'd86d1872a4e9fd6e0bf2c8e0ab5d30e98daea987d6911570f53158447c6417ab'
+PREVIOUS = 'f87fad2f6a1fc78f7014cb12190d0fbd2dd0cb2ed3a582a5819f1529c1a42a12'
+CURRENT = '16010c15abbf3ce9a0a9f125290bf309808bc18bc16d524c7365b950b99c528d'
+# Pinned deploy.version(system) values. Other files in the deployment are unchanged.
+VERSIONS = {
+    OLD: {
+        'win-x64': '599c9826bd9eec426645d44f1feb1b7d9853606b5b8ed2236ac41670514dd177',
+        'mac-arm64': '4a6270da828854f3c9c27235f0e3b4bc0ae1aef1b9d87d47d4b708fb7825f5a9',
+        'mac-x64': '84630f7cefc12b1bd7109e5e6b77efb382d82c0fb0e547fa429b1b17c7168e8f'},
+    PREVIOUS: {
+        'win-x64': '58a1e35e10e04961df3459ff1e5f00ab767ec446ee3bd29aa26868e584617741',
+        'mac-arm64': 'a3d686d5e58ca5c3b7d5fef5766910ff4d0bd7e8292af6181c4eaec8962889ea',
+        'mac-x64': '67dc833a1455a61b68586acd3ae2c8e7ba48907db3dbaaf32cea16e5532d840d'},
+    CURRENT: {
+        'win-x64': '42beab3871b8a96260c7d2513d4ab6df7af08d534f94387f9b70fc1be0d8d2a6',
+        'mac-arm64': '6412b6fcf3e61ea4ff1dc552aa0f79d7e39fa0cb94912da84d82fea637b52a7b',
+        'mac-x64': 'b919e42104fccf56f5d313d232d1151e6a355097a055cc9fe646def2035b9ca2'},
+}
+TEST_HASH = {
+    OLD: 'd7160cc582b95f85ce892116c59ddfe4919ed815cc4f396e0e21ab2b3fd52690',
+    PREVIOUS: '34d727a10264b4624f0738a159b4529438f85f8e87f26c751bfaeae48f32e8ff',
+    CURRENT: 'b946e860f003e8129e1d46030fea64cc221c1360d5928a29bf0362a6b897ced5',
+}
+SINGLE = '6de1c0491368a7ca6066526cd0b94a010a689754cc4ee4f829beabd7ad8bfe2c'
+PAPER = '01992e156d08686aedc9eb6b2269be1d51332c1f81902dc33f3a1cf4fa301c01'
+# Original installers and those produced by the previous one-click patch.
+ENTRIES = {
+    '167ec7fd31586bcfa3319e4394e0d95060db227f6038ded14df67d49e12a5b86': ('v2026.12.29', OLD, SINGLE),
+    '077bc111b83a186e08e3d30d86263106a9b36e20fd5fd615a819a613a6e378cc': ('v2026.12.29 + 一键启动', OLD, SINGLE),
+    '8d632fff8173d36879a286b4a01787dd6a64b844cfd985828cb25e6cf2f2d843': ('v2026.12.29.1', OLD, PAPER),
+    '2194bcb2ad6ad76a028a027bc9864019aa553a580985aad1450de6448cd40df4': ('v2026.12.29.1 + 一键启动', OLD, PAPER),
+    'd7adc0b742005ae934582cfb20afcc684986469aaf3ac91454e70415424ca02a': ('v2026.12.29.2', PREVIOUS, PAPER),
+    PAPER: ('v2026.12.30.1 或已安装一键启动的 v2026.12.29.2', PREVIOUS, PAPER),
+    SINGLE: ('单题版 512 MiB', CURRENT, SINGLE),
+}
 LAUNCHERS = {
     '一键启动-Windows.cmd': '52d58db62f794f71618647b4213890590339ae097b5910d4e103d35a8efff52d',
     '一键启动-Mac.command': '63c8301eee9c83cb6cbc90e51aceb09d656c030a6bbf891e50513009b739e055',
@@ -28,29 +57,42 @@ BASE = {
     'install.cmd': '06100726557867496a83900d813c3459adf0c8a5de742ad6893dbf092a20297a',
     'install.ps1': 'c9b8e33a78296ba163e847963f1be239fe96f0a8b2298882f930210f3d14e146',
     'install.command': '9dd5266a3efaa2fadb77125f9133cd56fe72357ab85abfde221954021d147454',
+    'portable/deploy.py': '92f36719d400c3412d5ec9b28dba7148e93a0568679fecd1542ee388e5970a4c',
 }
 
 
-def read(path, expected=None):
-    if path.is_symlink() or path.resolve() != path or not path.is_file() or path.stat().st_size > 256*1024:
-        raise ValueError(f'缺少普通文件或路径异常：{path}')
-    data = path.read_bytes()
-    digest = hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest()
-    if expected and digest != expected:
-        raise ValueError(f'文件被改动或版本不符，保留原文件：{path}')
-    return data, digest
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def checked(data, expected, label):
+    if data is None or sha(data.replace(b'\r\n', b'\n')) != expected:
+        raise ValueError(f'文件缺失、已修改或版本不符：{label}')
+    return data
+
+
+def read(path):
+    if path.resolve() != path or path.is_symlink() or path.is_junction():
+        raise ValueError(f'不替换链接或重定向路径：{path}')
+    if not os.path.lexists(path):
+        return None
+    if not path.is_file() or path.stat().st_size > 2*1024**2:
+        raise ValueError(f'文件异常：{path}')
+    return path.read_bytes()
 
 
 @contextmanager
-def idle(root):
-    # Cooperate with the same installation lock used by install.py.
-    lock = root / '.portable' / 'install.lock'
-    if not lock.exists():
+def idle(lock):
+    if lock.resolve() != lock or lock.is_symlink():
+        raise ValueError('锁路径异常。')
+    if not lock.parent.exists():
         yield
         return
-    if lock.resolve() != lock or not lock.is_file():
-        raise ValueError('安装锁路径异常。')
-    with lock.open('r+b') as f:
+    with lock.open('a+b') as f:
+        if f.tell() == 0:
+            f.write(b'0')
+            f.flush()
+        f.seek(0)
         try:
             if os.name == 'nt':
                 import msvcrt
@@ -59,100 +101,172 @@ def idle(root):
                 import fcntl
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise ValueError('请先在原终端退出答题服务或等待安装完成。') from exc
+            raise ValueError('请先退出本目录或对应运行目录的答题服务和安装程序。') from exc
         yield
 
 
-def write(path, data, *, replace=False, mode=0o644):
-    if replace:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-            stage = Path(f.name)
-            f.write(data)
+def write(path, data):
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    if path.suffix == '.command':
+        mode |= 0o100
+    if path.name == BACKUP:
+        mode = 0o600
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
         try:
-            stage.chmod(mode)
-            os.replace(stage, path)
-        finally:
-            stage.unlink(missing_ok=True)
-    else:
-        with path.open('xb') as f:
             f.write(data)
-        path.chmod(mode)
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            f.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        tmp.chmod(mode)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
-def run(root, action):
-    entry, backup = root / 'install.py', root / BACKUP
-    original, digest = read(entry)
-    version = next((v for v in VERSIONS if digest in v[1:3]), None)
-    if not version:
-        raise ValueError('无法匹配已发布的 install.py。请核对所选目录，不要强行覆盖。')
-    label, before, after, adapter = version
+def convert_stamp(data, source, dest):
+    # Preserve the exact names, order, hashes and whitespace of all other entries.
+    doc = json.loads(data)
+    system, files = doc['system'], doc['files']
+    version = VERSIONS[source][system]
+    if (doc['version'] != version or not isinstance(files, dict) or len(files) < 2600
+            or files.get(ADAPTER) != source or data.count(version.encode()) != 1
+            or data.count(source.encode()) != 1):
+        raise ValueError('安装清单和原运行版本不匹配，请核对 --root。')
+    return data.replace(version.encode(), VERSIONS[dest][system].encode()).replace(
+        source.encode(), dest.encode())
+
+
+def original_files(backup, snapshot, runtime):
+    if not backup:
+        return snapshot.copy()
+    doc = json.loads(backup)
+    if doc['runtime'] != str(runtime):
+        raise ValueError('已有备份对应其他运行目录，请核对 --root。')
+    originals = {k: base64.b64decode(v, validate=True) if v is not None else None
+                 for k, v in doc['files'].items()}
+    if set(originals) != set(snapshot):
+        raise ValueError('备份文件清单异常。')
+    return originals
+
+
+def upgrade(folder, runtime, action):
     for name, expected in BASE.items():
-        read(root/name, expected)
-    read(root/'portable/runtime_adapter.py', adapter)
-    if label != 'v2026.12.29' and not (root/'portable/paper_web.py').is_file():
-        raise ValueError('原目录缺少整卷组件，请检查是否完整解压。')
-    exists = os.path.lexists(backup)
-    saved = read(backup, before)[0] if exists else None
-    if digest == before and exists and saved != original:
-        raise ValueError('备份与原文件不同，不覆盖已有备份。')
-    present = [k for k in LAUNCHERS if os.path.lexists(root/k)]
-    for name in present:
-        read(root/name, LAUNCHERS[name])
-    if digest == before and present and not exists:
-        raise ValueError('发现已有同名启动脚本，请先核对其来源。')
-    print(f'目标 {root}，基础版本 {label}，原启动器备份 {"有" if exists else "无"}。')
-    if action == 'rollback':
-        if not exists:
-            raise ValueError('没有本补丁的备份，未进行回滚。')
-        if digest == after:
-            write(entry, saved, replace=True, mode=entry.stat().st_mode & 0o777)
-        for name in present:
-            read(root/name, LAUNCHERS[name])
-            (root/name).unlink()
-        if read(entry, before)[0] != saved:
-            raise ValueError('请核对原启动器，备份已保留。')
-        print('ROLLED_BACK  已恢复原入口，备份已保留。')
-        return
-    ready = digest == after and len(present) == len(LAUNCHERS)
-    if action == 'check':
-        print('ALREADY_INSTALLED  已集成一键启动。' if ready else 'COMPATIBLE  可安装一键启动补丁。')
-        return
-    payload = HERE/'payload'
-    updated = read(payload/(label+'.py'), after)[0]
-    compile(updated, 'install.py', 'exec')
-    files = {n: read(payload/n, h)[0] for n, h in LAUNCHERS.items()}
-    if digest == before and not exists:
-        write(backup, original, mode=entry.stat().st_mode & 0o777)
-        read(backup, before)
-    for name, data in files.items():
-        if name not in present:
-            write(root/name, data, mode=0o755 if name.endswith('.command') else 0o644)
-    if digest == before:
-        read(entry, before)
-        write(entry, updated, replace=True, mode=entry.stat().st_mode & 0o777)
-    if os.name != 'nt':
-        mac = root/'一键启动-Mac.command'
-        mac.chmod((mac.stat().st_mode & 0o777) | 0o100)
-    read(entry, after)
+        checked(read(folder/name), expected, name)
+    paths = {name: folder/name for name in ('install.py', ADAPTER, TESTS, *LAUNCHERS)}
+    snapshot = {k: read(p) for k, p in paths.items()}
+    backup = folder/BACKUP
+    saved = read(backup)
+    original = original_files(saved, snapshot, runtime)
+    entry = sha((original['install.py'] or b'').replace(b'\r\n', b'\n'))
+    if entry not in ENTRIES:
+        raise ValueError('无法识别 install.py，请核对原包目录，不要强行覆盖。')
+    label, source, target = ENTRIES[entry]
+    if entry == PAPER and sha(original[ADAPTER] or b'') == CURRENT:
+        label, source = 'v2026.12.30.2', CURRENT
+    if target == PAPER and not (folder/'portable/paper_web.py').is_file():
+        raise ValueError('缺少整卷组件，请检查原包是否完整。')
+    if sha(original[ADAPTER] or b'') != source:
+        raise ValueError('原运行适配器已更改，未覆盖。')
+    checked(original[TESTS], TEST_HASH[source], TESTS)
     for name, expected in LAUNCHERS.items():
-        read(root/name, expected)
-    print('ALREADY_INSTALLED' if ready else 'INSTALLED', ' 启动文件已核对。尚未启动模型。')
+        if original[name] is not None:
+            checked(original[name], expected, name)
+    payload = {'install.py': ('single.py' if target == SINGLE else 'paper.py', target),
+               ADAPTER: ('runtime_adapter.py', CURRENT), TESTS: ('runtime_tests.py', TEST_HASH[CURRENT])}
+    payload.update({name: (name, digest) for name, digest in LAUNCHERS.items()})
+    new = {}
+    for key, (filename, expected) in payload.items():
+        data = checked(read(PAYLOAD/filename), expected, filename)
+        if filename.endswith('.py'):
+            compile(data, filename, 'exec')
+        # Keep the existing bytes of a matching file, including CRLF checkout files.
+        old = original[key]
+        new[key] = old if old is not None and sha(old.replace(b'\r\n', b'\n')) == expected else data
+    if sha(new[ADAPTER]) != CURRENT:
+        raise ValueError('运行适配器换行格式异常。')
+    installed = os.path.lexists(runtime)
+    if installed:
+        if runtime.resolve() != runtime or not runtime.is_dir() or runtime.is_symlink() or runtime.is_junction():
+            raise ValueError('运行目录必须是普通目录。')
+        paths.update(worker=runtime/ADAPTER, stamp=runtime/STAMP)
+        for k in ('worker', 'stamp'):
+            snapshot[k] = read(paths[k])
+            if snapshot[k] is None:
+                raise ValueError('缺少运行文件或安装清单，请核对 --root。')
+        original['worker'], new['worker'] = original[ADAPTER], new[ADAPTER]
+        # Validate both the old and new manifests. A new installation may have
+        # been created after a source-only patch, including on another OS.
+        raw = snapshot['stamp']
+        actual = json.loads(raw)['files'][ADAPTER]
+        if actual not in (source, CURRENT) or (not saved and actual != source):
+            raise ValueError('安装目录与源码不对应，请核对 --root。')
+        original['stamp'] = convert_stamp(raw, actual, source)
+        new['stamp'] = convert_stamp(raw, actual, CURRENT)
+    print(f'原版本 {label}。目标目录 {folder}。')
+    print(f'运行目录 {runtime}。' if installed else '原目录尚未安装运行文件，本次只更新外层程序。')
+    for k in paths:
+        if snapshot[k] not in (original[k], new[k]) or (not saved and snapshot[k] != original[k]):
+            raise ValueError(f'存在本地改动，未覆盖：{paths[k]}')
+    ready = snapshot == new
+    if action == 'check':
+        print('ALREADY_INSTALLED  已有 512 MiB 预留和一键启动。' if ready else 'COMPATIBLE  可升级，未修改程序。')
+        return
+    if action == 'rollback':
+        if not saved:
+            raise ValueError('未找到本次补丁备份，未改动文件。')
+        desired = original
+    else:
+        if not saved and not ready:
+            records = {k: None if v is None else base64.b64encode(v).decode('ascii')
+                       for k, v in original.items() if k not in ('stamp', 'worker')}
+            write(backup, json.dumps(dict(runtime=str(runtime), files=records)).encode('utf8'))
+        desired = new
+    # Only fixed paths are write targets. The deployment manifest is committed last.
+    for k, path in paths.items():
+        if read(path) != snapshot[k]:
+            raise ValueError(f'文件在更新过程中发生变化，停止写入：{path}')
+        if snapshot[k] != desired[k]:
+            if desired[k] is None:
+                if k not in LAUNCHERS:
+                    raise ValueError('不能移除必需组件。')
+                path.unlink()
+            else:
+                write(path, desired[k])
+        if read(path) != desired[k]:
+            raise ValueError(f'写入后校验失败：{path}')
+    if action == 'rollback':
+        print('ROLLED_BACK  已恢复到应用本补丁前的状态。')
+    else:
+        if os.name != 'nt':
+            mac = folder/'一键启动-Mac.command'
+            mac.chmod((mac.stat().st_mode & 0o777) | 0o100)
+        print('ALREADY_INSTALLED' if ready else 'INSTALLED', ' 主模型预留 512 MiB，尚未启动模型。')
 
 
 def main():
-    parser = argparse.ArgumentParser(description='GPU 考试助手一键启动补丁。请指定含 install.py 的旧版目录。')
-    parser.add_argument('target', type=Path)
+    parser = argparse.ArgumentParser(description='GPU 考试助手离线补丁，保留本机模型与试卷。')
+    parser.add_argument('target', type=Path, help='含 install.py 的原包目录')
+    parser.add_argument('--root', type=Path, help='仅在原程序使用自定义 --root 时填写')
     group = parser.add_mutually_exclusive_group(required=True)
     for action in ('check', 'install', 'rollback'):
         group.add_argument('--'+action, dest='action', action='store_const', const=action)
     args = parser.parse_args()
-    root = args.target.expanduser().resolve(strict=True)
-    with idle(root):
-        run(root, args.action)
+    folder = args.target.expanduser().resolve(strict=True)
+    home = folder/'.portable'
+    runtime = home/'GPUExam' if args.root is None else args.root.expanduser().resolve(strict=True)
+    if not (folder/'install.py').is_file() or folder == runtime:
+        raise ValueError('请指定外层原包目录，--root 只用于指定实际运行目录。')
+    with idle(home/'install.lock'), idle(runtime.parent/('.'+runtime.name+'.gpu.lock')):
+        upgrade(folder, runtime, args.action)
 
 
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, SyntaxError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, SyntaxError) as exc:
         sys.exit('未完成。'+str(exc))

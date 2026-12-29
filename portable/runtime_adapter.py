@@ -14,7 +14,10 @@ MIB = 1024 * 1024
 RSS_LIMIT = 13 * 1024
 # MiB. This is free physical memory, not installed RAM or private commit.
 RAM_TARGET = 2048
-RAM_FLOOR = 1536
+# Only the main reader may use the last GiB of the old margin. A fresh
+# embedding process must leave the larger reserve for the reader.
+RAM_FLOOR = 512
+VECTOR_RESERVE = 1536
 VECTOR_MIB = 1280
 GPU_LIMIT = 6144
 DISPLAY_FLOOR = 192
@@ -191,7 +194,8 @@ def _check_host(d, budget, ctx=None, cpu_layers=None):
     if free < cost + RAM_FLOOR:
         stage = f'加载 {ctx // 1024}K 前' if ctx else '运行中'
         raise budget(f'{stage}可用内存 {int(free)} MiB，至少需要 {cost + RAM_FLOOR} MiB'
-                     '（含系统预留 1.5 GiB）。请关闭占内存的程序后重试。')
+                     f'（含预留 {RAM_FLOOR} MiB），还差 {cost + RAM_FLOOR - int(free)} MiB。'
+                     '请关闭占内存的程序后重试。')
     if ctx is not None:
         # Windows CUDA uses --load-mode none, CPU uses file-backed mmap.
         required = 14336 if cpu_layers is not None else 2100
@@ -221,6 +225,14 @@ def _remaining(d, backend, ir, ctx=None):
     return _check_host(d, ir.Budget, ctx, layers)
 
 
+def _margin_label(left):
+    if left >= RAM_TARGET:
+        return '可试'
+    if left >= 1024:
+        return '余量偏紧'
+    return '极限可试'
+
+
 def resource_report(runtime):
     """Read-only install/startup estimate; a real --smoke remains mandatory for acceptance."""
     import ink_runtime as ir
@@ -239,13 +251,13 @@ def resource_report(runtime):
         for n in (4096, 8192):
             try:
                 left = _remaining(d, runtime.backend, ir, n)
-                result = '可试' if left >= RAM_TARGET else '余量偏紧'
+                result = f'{_margin_label(left)}（预计剩余 {int(left)} MiB）'
             except ir.Budget as exc:
                 failures.append(str(exc))
                 result = '暂不可用'
             fields.append(f'{n // 1024}K {result}')
         next_step = (failures[0] + '安装可继续，释放资源后再自测。'
-                     if len(failures) == 2 else '建议先用 4K 自测。')
+                     if len(failures) == 2 else f'最低预留 {RAM_FLOOR} MiB。建议先用 4K 自测。')
         return '资源预检 · ' + '，'.join(fields) + '。' + next_step
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         return f'资源预检暂不可用（{exc}）。请检查后运行 --offline --smoke。'
@@ -329,8 +341,8 @@ def configure(root, app, backend):
                         return
                     if not can_free:
                         if event is not None:
-                            event('status', f'预计加载后可用内存约 {left / 1024:.2f} GiB，'
-                                  '低于 2 GiB，已启用 1.5 GiB 余量保护。')
+                            event('status', f'{_margin_label(left)}，预计加载后可用内存约 {int(left)} MiB。'
+                                  f'低于 {RAM_FLOOR} MiB 时将停止推理。')
                         return
                 self.clear_embed()
                 time.sleep(.55)  # let both the OS and the sampler see the release
@@ -480,7 +492,7 @@ def configure(root, app, backend):
             # resident. Stop counting them as warm before rag's 10m keep_alive.
             warm = self.embed.live() and self.embedded and time.monotonic() < self._vector_hot_until
             return (not d.get('last_error') and d.get('samples', 0) > 0 and
-                    d.get('available_mib', 0) >= RAM_FLOOR + (0 if warm else VECTOR_MIB))
+                    d.get('available_mib', 0) >= VECTOR_RESERVE + (0 if warm else VECTOR_MIB))
 
         def embed_ready(self, course, abort):
             if not self._vector_fits():

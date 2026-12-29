@@ -1,8 +1,10 @@
-# 给目标电脑的 AI · 安装一键启动补丁
+# 给目标电脑的 AI · 原地更新到 512 MiB 预留和一键启动
 
 当用户发来这个链接并要求更新时，请在目标电脑实际完成检查、安装和启动验证。全程保留旧模型、课程库、试卷和答题记录。用户只需知道最终能双击哪个文件，以及是否验证到模型就绪。
 
-**只给旧版加一键启动。** 支持官方 `v2026.12.29`、`v2026.12.29.1`、`v2026.12.29.2`，保留各版原功能。最早一版装完仍没有整卷模块。新版 `v2026.12.30.1` 已集成，无需再打补丁。如果电脑上没有原包，请按[完整安装说明](https://github.com/MegalovaniA1/GPU-Exam-Inkling/blob/v2026.12.30.1/README.md#install)安装。
+**只需下面的小补丁，不用重新下载完整版或已有的模型。** 支持官方 `v2026.12.29`、`v2026.12.29.1`、`v2026.12.29.2` 和 `v2026.12.30.1`，包括打过上一次一键启动补丁的目录。无需先装旧补丁。最早的单题版仍不含整卷模块。`v2026.12.30.2` 已集成，无需再打补丁。没有原包时请按[完整安装说明](https://github.com/MegalovaniA1/GPU-Exam-Inkling/blob/v2026.12.30.2/README.md#install)安装。
+
+本次把主模型的最低可用内存预留降到 512 MiB。预计加载后剩余 512 MiB 至不足 1 GiB 时显示「极限可试」。模型实际内存用量不变，显存、Windows 提交额度和向量检索仍独立检查。16 GB 电脑优先选 4K。补丁会校验并更新外层程序、已安装目录的 `portable/runtime_adapter.py` 和 `.course-install.json`，不会下载模型或覆盖试卷。
 
 ## 1　确认旧目录
 
@@ -12,7 +14,9 @@
 
 ## 2　下载和安装
 
-[补丁 ZIP](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-QuickStart.zip) · [SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-QuickStart.zip.sha256)
+[补丁 ZIP](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-Exam-QuickStart.zip) · [SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-Exam-QuickStart.zip.sha256)
+
+**使用自定义运行目录时先改命令。** 若原来用过 `--root`，在下方检查、安装、回滚、启动及离线检查命令末尾均追加原来的 `--root "运行目录的绝对路径"`。只在启动时加会漏掉真正的运行目录。默认路径无需追加。补丁和上次同名，请核对本次 v2026.12.30.2 的 SHA-256。
 
 以下命令以当前旧目录为目标，在其同级新建临时目录。若无写权限，换到有权限的空目录存放下载文件。断网时把已有 ZIP 和校验文件放进下面的临时目录，跳过两条下载命令。若已解压并核过散列，直接把 `$patch` 设为解压后的 `quickstart_patch.py` 的绝对路径。**检查失败立即停止，不能强制覆盖。**
 
@@ -26,7 +30,7 @@ $old = (Get-Location).Path
 if (!(Test-Path -LiteralPath "$old\install.py")) { throw '先进入原包目录' }
 $work = Join-Path (Split-Path -Parent $old) ("GPU-patch-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
-$url = 'https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-QuickStart.zip'
+$url = 'https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-Exam-QuickStart.zip'
 $zip = Join-Path $work 'GPU-Exam-QuickStart.zip'
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
 Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
@@ -53,7 +57,7 @@ set -e
 old="$PWD"
 test -f "$old/install.py" || { echo '先进入原包目录'; exit 1; }
 work=$(mktemp -d "$(dirname "$old")/GPU-patch.XXXXXXXX")
-url='https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-QuickStart.zip'
+url='https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-Exam-QuickStart.zip'
 zip="$work/GPU-Exam-QuickStart.zip"
 curl -fL "$url" -o "$zip"
 curl -fL "$url.sha256" -o "$zip.sha256"
@@ -70,17 +74,18 @@ if [ -z "$py" ]; then py=$(command -v python3.13 || command -v python3.12 || com
 bash ./一键启动-Mac.command
 ~~~
 
-如系统 Python 不可用，优先取原安装器在终端打印的 Python 3.12/3.13 路径。若从未装过环境，先按原包说明完成联网准备。无需安装第三方 Python 库。自定义部署在上面最后一行追加原来的 `--root` 和路径，固定纯 CPU 的用户追加 `--backend cpu`。Mac 执行权限已由补丁处理，请勿关闭系统安全检查。
+如系统 Python 不可用，优先取原安装器在终端打印的 Python 3.12/3.13 路径。若从未装过环境，先按原包说明完成联网准备。无需安装第三方 Python 库。固定纯 CPU 的用户在启动命令追加 `--backend cpu`。Mac 执行权限已由补丁处理，请勿关闭系统安全检查。
 
 ## 3　确认完成
 
-- `COMPATIBLE` 表示版本匹配。`INSTALLED` 表示已写入并校验启动文件。`ALREADY_INSTALLED` 表示已集成，重复安装不会重置试卷。保留原版 `install.py.before-quickstart-20261230` 以备回滚。安装器不会下载权重。
+- `COMPATIBLE` 表示版本匹配。请确认检查结果写出的运行目录正确。原来装过模型却显示「只更新外层程序」时应停下核实原来的 `--root`。`INSTALLED` 表示文件已写入并核验。`ALREADY_INSTALLED` 表示已集成，重复安装不会重置试卷。保留旧目录下的隐藏备份 `.gpu-before-512-v1.json`。
+- 想先核验文件、暂不加载模型，可把启动命令换成 Windows 的 `.\install.cmd --offline --check` 或 Mac 的 `bash ./install.command --offline --check`。确认安装清单通过且终端出现资源预检。再次运行补丁的 `--check` 应显示 `ALREADY_INSTALLED`。未安装环境时请先按原包说明完成首次准备。
 - 在可保持运行的终端启动，另开一个终端检查。首次加载要校验模型，等出现「模型已就绪」并自动打开 [本机网页](http://127.0.0.1:18770/)。如果仅显示「本机已有答题服务」，先确认使用的是目标目录，不能据此认定新启动器已冷启动成功。
 - 在浏览器打开 [模型状态](http://127.0.0.1:18770/api/home) 和 [内存状态](http://127.0.0.1:18770/api/memory)。确认前者的 `engine` 为 `Inkling 2 Mini`，`running`、`ready` 和 `independent_questions` 均为 true，后者 `loaded=true`。默认 `ctx=4096`、`mode=resident`。记录实际 backend。使用自定义端口的电脑要替换网址中的端口。
 - 确认旧试卷仍可见。向用户报告安装目录、识别版本、可双击的本机文件路径、实际后端和模型状态。不要提交测试题、重建知识库或上传用户资料。资源不足时先退出占内存的应用，保留原有保护阈值。只看到网页或安装成功不能算模型加载通过。
 
 ## 4　出错与回滚
 
-不支持的版本、自改文件或同名文件冲突会停止安装，请保留现场并报告具体文件。中途断电可在同一目录重新执行检查和安装。若需要撤销，先退出本应用，在上述变量仍有效时按系统运行下列一条命令。换过终端则先恢复旧目录、Python 和解压后脚本的绝对路径。回滚只恢复已备份的启动器并移除经核对的两个新增入口，保留备份及 `.portable`。
+不支持的版本、自改文件或同名文件冲突会停止安装，请保留现场并报告具体文件。中途断电可在同一目录重新执行检查和安装。若需要撤销，先退出本应用，在上述变量仍有效时按系统运行下列一条命令。换过终端则先恢复旧目录、Python 和解压后脚本的绝对路径。回滚会恢复补丁前的程序、运行适配器和对应安装清单，只移除本次新增的启动入口。原有一键启动、模型、试卷和备份保留。
 
 Windows 执行 `& $py -IB -X utf8 $patch $old --rollback`。Mac 执行 `"$py" -IB -X utf8 "$patch" "$old" --rollback`。确认输出 `ROLLED_BACK`，再用原来的 `install.cmd --offline` 或 `bash ./install.command --offline`。

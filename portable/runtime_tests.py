@@ -29,8 +29,8 @@ class RuntimeTests(unittest.TestCase):
                 rt._metal_device('server', {})
 
     def test_host_limits(self):
-        d = dict(samples=2, rss_mib=2048, available_mib=13696, commit_free_mib=None)
-        self.assertEqual(rt._check_host(d, RuntimeError, 4096), 1536)
+        d = dict(samples=2, rss_mib=2048, available_mib=12672, commit_free_mib=None)
+        self.assertEqual(rt._check_host(d, RuntimeError, 4096), 512)
         with self.assertRaises(RuntimeError):
             rt._check_host(d, RuntimeError, 8192)
         for update in [dict(rss_mib=13313), dict(available_mib=10), dict(samples=0),
@@ -44,22 +44,31 @@ class RuntimeTests(unittest.TestCase):
                 rt._check_host(bad, RuntimeError, 4096)
 
     def test_cold_vs_resident(self):
-        # The last 1.5 GiB may not be booked again by either backend.
-        d = dict(samples=1, rss_mib=8800, commit_free_mib=17000, available_mib=1536)
-        self.assertEqual(rt._check_host(d, RuntimeError), 1536)
+        # A resident model is not charged for its own cold start again.
+        d = dict(samples=1, rss_mib=8800, commit_free_mib=17000, available_mib=512)
+        self.assertEqual(rt._check_host(d, RuntimeError), 512)
         with self.assertRaises(RuntimeError):
-            rt._check_host({**d, 'available_mib': 1535}, RuntimeError)
+            rt._check_host({**d, 'available_mib': 511}, RuntimeError)
         for ctx in (4096, 8192):
             for layers in (18, 19, 20, 21, 22, None):
-                need = rt._model_cost(ctx, layers) + 1536
+                need = rt._model_cost(ctx, layers) + 512
                 with self.subTest(ctx=ctx, layers=layers):
                     self.assertEqual(rt._check_host({**d, 'available_mib': need}, RuntimeError,
-                                                    ctx, layers), 1536)
-                    with self.assertRaises(RuntimeError):
+                                                    ctx, layers), 512)
+                    with self.assertRaisesRegex(RuntimeError, '还差 1 MiB'):
                         rt._check_host({**d, 'available_mib': need - 1}, RuntimeError, ctx, layers)
         self.assertEqual(rt._model_cost(4096, 18), 8960)
         self.assertEqual(rt._model_cost(4096, 22), 10752)
         self.assertGreater(rt._model_cost(8192), rt._model_cost(4096))
+
+    def test_preflight_margins(self):
+        for left, label in [(512, '极限可试'), (1023, '极限可试'), (1024, '余量偏紧'),
+                            (2047, '余量偏紧'), (2048, '可试')]:
+            self.assertEqual(rt._margin_label(left), label)
+        for ctx, host_min, cuda_min, cuda_max in [(4096, 12672, 9472, 11264),
+                                                  (8192, 12800, 9600, 11392)]:
+            for layers, need in [(None, host_min), (18, cuda_min), (22, cuda_max)]:
+                self.assertEqual(rt._model_cost(ctx, layers) + rt.RAM_FLOOR, need)
 
     def test_display_margin_and_commit(self):
         d = dict(samples=1, rss_mib=12, available_mib=19000, gpu_free_mib=192,
@@ -130,10 +139,25 @@ def check_installed_limits(engine):
         model.proc = None
         embed.live.return_value = False
         assert '4K 可试' in rt.resource_report(reader)
+        need = 9472 if cuda else 12672
+        d['available_mib'] = need
+        report = rt.resource_report(reader)
+        assert '4K 极限可试（预计剩余 512 MiB）' in report and '8K 暂不可用' in report
+        reader._resources(4096)
+        d['available_mib'] -= 1
+        assert '还差 1 MiB' in rt.resource_report(reader)
+        with unittest.TestCase().assertRaises(ir.Budget):
+            reader._resources(4096)
         d['available_mib'] = 1024
+        reader.guard()
+        d['available_mib'] = 511
         assert '4K 暂不可用' in rt.resource_report(reader)
         with unittest.TestCase().assertRaises(ir.Budget):
             reader.guard()
+        d.update(available_mib=2815)
+        assert not reader._vector_fits()
+        d.update(available_mib=2816)
+        assert reader._vector_fits()
         d.update(available_mib=1800)
         reader.guard()  # warm reuse, not charged for a second copy
         assert not reader._vector_fits()
@@ -161,7 +185,7 @@ def check_installed_limits(engine):
             launched.append(n)
             model.proc = object()
             if n == 8192:
-                d.update(available_mib=1490)
+                d.update(available_mib=511)
             guard()
         def end():
             model.proc = None

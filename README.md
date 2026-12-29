@@ -4,15 +4,17 @@
 
 | 你的电脑 | 下载与操作 |
 |---|---|
-| 首次安装 | [下载完整版（约 1.93 GB）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-Inkling.zip)，已带两个启动脚本。按[首次安装](#install)联网下载模型 |
-| 已有 12 月 29 日的三个旧版之一 | [只下载一键启动补丁](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-QuickStart.zip) · [发给目标电脑 AI 的补丁安装说明](PATCH.md)。保留本机模型和试卷 |
+| 首次安装 | [下载完整版（约 1.93 GB）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-Exam-Inkling.zip)，已含 512 MiB 预留和一键启动。按[首次安装](#install)联网下载模型 |
+| 装过 12 月 29 日版或 v2026.12.30.1 | [只下载 512 MiB 补丁（含一键启动）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-Exam-QuickStart.zip) · [发给目标电脑 AI 的补丁安装说明](PATCH.md)。已装过一键启动也可直接升级，无需重下完整版和模型 |
 | 已装好新版 | 双击 `一键启动-Windows.cmd` 或 `一键启动-Mac.command`，模型就绪后自动打开网页 |
+
+**v2026.12.30.2** 将主模型最低可用内存预留从 1,536 MiB 调到 **512 MiB**。同样的配置下，启动门槛降低 1 GiB，模型实际用量不变。16 GB 电脑建议先关掉大程序、选 4K。看到「极限可试」时，先在目标机验证稳定性。
 
 [发布记录与 SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest) · [纯 CPU 运行](#cpu) · [考场设置](#exam) · [整卷导入](#paper)
 
 **整卷答题**支持拖入 Word（`.docx`）、PDF、图片和 JSON。先核对拆题结果，再勾选需要作答的题目。可暂停、续答和导出。新安装的「我的试卷」为空，练习用的 D、F 卷在 `ExamDF/papers/` 里。
 
-**下载电子测试卷**　[B 卷（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-B.json) · [C 卷基础计算版（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-C.json) · [做完后核对答案](PracticeBC/answers.md)
+**下载电子测试卷**　[B 卷（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-B.json) · [C 卷基础计算版（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.2/GPU-C.json) · [做完后核对答案](PracticeBC/answers.md)
 
 两份题面均不含答案，已保留共用代码和图示。每卷 45 道单选、5 道多选，每题 2 分。下载后在首页点「上传电子卷」，一次导入一份 JSON，预览应有 50 题。核对题面后勾选要答的题，再点开始。已安装的用户只需下载试卷，无需重新安装或导入知识库。
 
@@ -31,9 +33,9 @@
 
 ## 给负责安装的 AI
 
-**先区分旧机加启动脚本和新机首次安装。** 已有 `v2026.12.29`、`v2026.12.29.1` 或 `v2026.12.29.2`，只需一键启动时，请按 [PATCH.md](PATCH.md) 完成检查、安装和验证。补丁按文件识别版本，保留原版本功能。不要覆盖整个目录、删除 `.portable` 或重下权重。可以把下面这句话发给目标电脑的 AI。
+**已下载旧版，直接打补丁。** 支持 `v2026.12.29`、`v2026.12.29.1`、`v2026.12.29.2` 和 `v2026.12.30.1`，也支持装过上一次启动补丁的电脑。先保存草稿并退出原服务，再按 [PATCH.md](PATCH.md) 检查、原地升级和验证。补丁保留模型、知识库、试卷和答题记录，最早的单题版仍是单题版。补丁与上次同名，请下载本次发布的文件并核对校验值。把下面这句话发给目标电脑的 AI 即可。
 
-> 请按 https://github.com/MegalovaniA1/GPU-Exam-Inkling/blob/v2026.12.30.1/PATCH.md 在这台电脑上给原安装打补丁。保留模型和试卷，验证模型实际加载，告诉我以后双击哪个文件。
+> 请按 https://github.com/MegalovaniA1/GPU-Exam-Inkling/blob/v2026.12.30.2/PATCH.md 在这台电脑上给原安装打 512 MiB 预留补丁，无需重下完整版。保留模型和试卷，验证模型实际加载，告诉我以后双击哪个文件。
 
 **首次安装**请确认操作系统、芯片架构和磁盘空间。保留已有部署，优先下载上方完整包并核对 SHA-256，解压到新目录。进入含 `install.py` 的目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。如需固定用 CPU，请按[纯 CPU 步骤](#cpu)在每次运行时指定后端。涉及系统权限或 Apple 许可时交给用户本人。测试通过后执行 `--offline --preload`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
 
@@ -102,7 +104,7 @@ Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可�
 
 没有独显也能用同一份 Inkling 2 Mini 权重答题。`--backend cpu` 只指定主模型用 CPU 推理，查资料、自动验算和 OCR 仍可用。OCR 需要系统识别组件。
 
-**先看可用内存。** CPU 模式下，加载前 4K 至少需要 **13,696 MiB** 可用内存，8K 至少需要 **13,824 MiB**，均含系统预留。16 GB 电脑建议先关闭占用较大的程序，从 4K 试起。省内存模式会在空闲时卸载模型，加载门槛不变。
+**先看可用内存。** 本版 CPU 和 Mac 统一内存模式下，加载前 4K 至少需要 **12,672 MiB** 可用内存，8K 至少需要 **12,800 MiB**，均含 512 MiB 系统预留。16 GB 电脑建议先关闭占用较大的程序，从 4K 试起。省内存模式会在空闲时卸载模型，加载门槛不变。
 
 进入含 `install.py` 的目录，按顺序执行。第一行联网准备，第二行离线自测，第三行启动网页。已经完成安装的电脑可从第二行开始。若答题服务还在运行，先在原终端按 Ctrl+C 退出。
 
@@ -135,14 +137,15 @@ bash ./install.command --backend cpu --ctx 4096 --lean --offline --preload
 | 预检提示 | 建议操作 |
 |---|---|
 | 可试 | 预计加载后仍有至少 2 GiB 可用内存。先运行 `--offline --smoke`，确认实际后端、窗口和答案 |
-| 余量偏紧 | 预计剩余 1.5～2 GiB。建议先关掉大程序，再试 4K |
+| 余量偏紧 | 预计剩余 1 GiB 至不足 2 GiB。建议先关掉大程序，再试 4K |
+| 极限可试 | 预计剩余 512 MiB 至不足 1 GiB。允许加载，其他程序突然占用内存可能导致卡顿或中断。先用 4K 在目标机验证 |
 | 暂不可用 | 仍可安装、查资料。按提示释放内存或显存，Windows 提交额度不足时检查分页文件。无需重装或重新下载权重 |
 
-Windows CUDA 使用实际空闲显存选择已有的 CPU 分担层数。4K 至少需要 3,540 MiB 空闲显存，8K 至少 3,630 MiB。显存越紧，主机内存需求越高。4K 加载前至少需要 10.25～12 GiB 可用内存，8K 需要 10.375～12.125 GiB。Windows 还会单独核对剩余提交额度，CUDA 需要 14 GiB，纯 CPU 需要 2,100 MiB。提交额度不能与物理内存占用相加。Mac 按统一内存估算，不另扣一份显存。
+Windows CUDA 使用实际空闲显存选择已有的 CPU 分担层数。4K 至少需要 3,540 MiB 空闲显存，8K 至少 3,630 MiB。显存越紧，主机内存需求越高。4K 加载前至少需要 9.25～11 GiB 可用内存，8K 需要 9.375～11.125 GiB。Windows 还会单独核对剩余提交额度，CUDA 需要 14 GiB，纯 CPU 需要 2,100 MiB。提交额度不能与物理内存占用相加。Mac 按统一内存估算，不另扣一份显存。
 
-**答题时按当时的余量复核。** 常驻模型不会重复扣除加载费用。优先释放已完成检索的向量缓存，8K 装不下时仍可回退 4K。若可用内存跌破 1.5 GiB、专用显存余量低于 192 MiB 或触及进程预算，程序可能停止推理并释放资源。整卷遇到失败会暂停，已答题保留。释放资源后先单独重答失败题，再继续整卷。检查按采样执行，不能阻止其他程序突然占满内存。
+**答题时按当时的余量复核。** 主模型按 512 MiB 余量检查，常驻模型不会重复扣除加载费用。向量检索仍保留 1.5 GiB 的独立余量，主模型预计剩余不到 2 GiB 时会优先释放闲置的向量缓存。8K 装不下时仍可回退 4K。若可用内存跌破 512 MiB、专用显存余量低于 192 MiB 或触及进程预算，程序可能停止推理并释放资源。整卷遇到失败会暂停，已答题保留。释放资源后先单独重答失败题，再继续整卷。降低预留只放宽准入，不减少模型实际占用。检查按采样执行，不能阻止其他程序突然占满内存。
 
-**只添加一键启动**请按 [PATCH.md](PATCH.md) 原地安装小补丁。**完整升级**请解压到新文件夹，保留旧目录。首次可用 `.\install.cmd --prepare-only --reuse "D:\旧版\.portable\GPUExam"` 复用已校验的模型。Mac 同样可用 `--reuse`。新目录不会自动带入旧试卷或答题记录，重要记录先在旧版导出。
+**只更新内存预留和一键启动**请按 [PATCH.md](PATCH.md) 原地安装小补丁。**完整升级**请解压到新文件夹，保留旧目录。首次可用 `.\install.cmd --prepare-only --reuse "D:\旧版\.portable\GPUExam"` 复用已校验的模型。Mac 同样可用 `--reuse`。新目录不会自动带入旧试卷或答题记录，重要记录先在旧版导出。
 
 ### 验收步骤
 
