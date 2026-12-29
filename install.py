@@ -35,6 +35,7 @@ def cli():
     g.add_argument('--platform-check',action='store_true',help='仅实测平台、课程、OCR 和页面，不下载权重，不能代替推理测试')
     g.add_argument('--check',action='store_true',help='完整离线校验，不启动推理')
     g.add_argument('--smoke',action='store_true',help='联网准备后运行向量、问答实测，配合 --offline 可断网实测')
+    g.add_argument('--preload',action='store_true',help='打开网页前加载主模型，不提交题目')
     return ap.parse_args()
 
 @contextmanager
@@ -56,8 +57,8 @@ def lock(path):
             raise RuntimeError('当前目录已有安装器或答题服务运行，请使用原窗口。') from exc
         yield
 
-def request(port,path,body=None):
-    conn=http.client.HTTPConnection('127.0.0.1',port,timeout=600)
+def request(port,path,body=None,*,timeout=600):
+    conn=http.client.HTTPConnection('127.0.0.1',port,timeout=timeout)
     try:
         conn.request('GET' if body is None else 'POST',path,
             body=None if body is None else json.dumps(body,ensure_ascii=False).encode(),
@@ -79,6 +80,42 @@ def request(port,path,body=None):
         return json.loads(raw)
     finally:
         conn.close()
+
+def reopen(port,no_browser):
+    """Reopen the local reader without touching its paper, mode or running request."""
+    try:
+        info=request(port,'/api/home',timeout=3)
+        if not (isinstance(info,dict) and info.get('engine')=='Inkling 2 Mini'
+                and info.get('independent_questions') and info.get('count')==1422):
+            raise ValueError('不是本应用')
+        state=request(port,'/api/memory',timeout=3)
+        if not isinstance(state,dict) or state.get('mode') not in ('resident','lean'):
+            raise ValueError('未知的内存模式')
+    except ConnectionRefusedError:
+        return False
+    except (OSError,ValueError,http.client.HTTPException,RuntimeError) as exc:
+        raise RuntimeError(f'无法确认端口 {port} 上的服务。请检查原窗口，未启动第二个模型。') from exc
+    url=f'http://127.0.0.1:{port}/'
+    mode='常驻' if state['mode']=='resident' else '省内存'
+    print(f'本机已有答题服务，沿用原窗口设置和试卷。{info.get("backend")} · {info.get("ctx")} · {mode}',flush=True)
+    if not (info.get('ready') and info.get('running') and state.get('loaded')):
+        print('原服务的模型尚未就绪。若已卸载，将在下次提交时加载。',flush=True)
+    print(url,flush=True)
+    if not no_browser:
+        webbrowser.open(url)
+    return True
+
+def preload(engine):
+    """Use the normal load path and its resource guards, without a generated answer."""
+    rt=engine.runtime
+    print('正在加载本机 Inkling 2 Mini，请保留此窗口…',flush=True)
+    with rt.lock:
+        rt.load(lambda kind,msg: print(msg,flush=True),lambda:None)
+        info=engine.info()
+        if not (info.get('running') and info.get('ready') and info.get('independent_questions')):
+            raise RuntimeError('主模型尚未就绪，请检查模型和可用内存。')
+        mode='省内存' if rt.model.lean else '常驻'
+        print(f'模型已就绪 · {info["backend"].upper()} · {info["ctx"]//1024}K · {mode} · 独立答题',flush=True)
 
 def smoke(engine,port):
     rt=engine.runtime
@@ -177,6 +214,8 @@ def serve(root,system,backend,args):
             elif test:
                 print('文件与页面已检查。请用 --offline --smoke 验证真实问答。')
             else:
+                if args.preload:
+                    preload(engine)
                 print('单题和资料库',url,'\n整卷答题',url+'paper','  关闭此终端或按 Ctrl+C 结束。',flush=True)
                 if not args.no_browser:webbrowser.open(url)
                 while True:time.sleep(1)
@@ -196,6 +235,8 @@ def main():
         raise RuntimeError('请使用 install.cmd 或 install.command 获取配套 Python。')
     if not 1024<=args.port<=65535:
         raise ValueError('端口范围为 1024 到 65535。')
+    if args.preload and reopen(args.port,args.no_browser):
+        return
     root=(args.root or HOME/'GPUExam').expanduser().absolute()
     if root.is_symlink() or root.is_junction():
         raise ValueError('请选择实际安装目录。')

@@ -2,11 +2,17 @@
 
 **Windows 和 Mac 共用一个安装包，支持纯 CPU 答题，无需独立显卡。** 首次联网安装，之后在本机浏览器使用。主模型为 Inkling 2 Mini，向量模型为 Qwen3 Embedding 0.6B。默认 4K、常驻、每题独立作答，保留 8K、省内存、原课件、可选检索、自由对话、计算验算、截图与拍照校对。
 
-**[下载完整安装包（约 1.93 GB）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest/download/GPU-Exam-Inkling.zip)** · [发布记录与 SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest) · [安装和自测](#install) · [纯 CPU 运行](#cpu) · [考场设置](#exam) · [整卷导入](#paper)
+| 你的电脑 | 下载与操作 |
+|---|---|
+| 首次安装 | [下载完整版（约 1.93 GB）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-Inkling.zip)，已带两个启动脚本。按[首次安装](#install)联网下载模型 |
+| 已有 12 月 29 日的三个旧版之一 | [只下载一键启动补丁](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-Exam-QuickStart.zip) · [发给目标电脑 AI 的补丁安装说明](PATCH.md)。保留本机模型和试卷 |
+| 已装好新版 | 双击 `一键启动-Windows.cmd` 或 `一键启动-Mac.command`，模型就绪后自动打开网页 |
+
+[发布记录与 SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest) · [纯 CPU 运行](#cpu) · [考场设置](#exam) · [整卷导入](#paper)
 
 **整卷答题**支持拖入 Word（`.docx`）、PDF、图片和 JSON。先核对拆题结果，再勾选需要作答的题目。可暂停、续答和导出。新安装的「我的试卷」为空，练习用的 D、F 卷在 `ExamDF/papers/` 里。
 
-**下载电子测试卷**　[B 卷（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.29.2/GPU-B.json) · [C 卷基础计算版（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.29.2/GPU-C.json) · [做完后核对答案](PracticeBC/answers.md)
+**下载电子测试卷**　[B 卷（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-B.json) · [C 卷基础计算版（JSON）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/download/v2026.12.30.1/GPU-C.json) · [做完后核对答案](PracticeBC/answers.md)
 
 两份题面均不含答案，已保留共用代码和图示。每卷 45 道单选、5 道多选，每题 2 分。下载后在首页点「上传电子卷」，一次导入一份 JSON，预览应有 50 题。核对题面后勾选要答的题，再点开始。已安装的用户只需下载试卷，无需重新安装或导入知识库。
 
@@ -25,7 +31,11 @@
 
 ## 给负责安装的 AI
 
-先确认操作系统、芯片架构和磁盘空间。保留已有部署，优先下载上方完整包并核对 SHA-256，解压到新目录。进入含 `install.py` 的目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。如需固定用 CPU，请按[纯 CPU 步骤](#cpu)在每次运行时指定后端。涉及系统权限或 Apple 许可时交给用户本人。测试通过后执行 `--offline`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
+**先区分旧机加启动脚本和新机首次安装。** 已有 `v2026.12.29`、`v2026.12.29.1` 或 `v2026.12.29.2`，只需一键启动时，请按 [PATCH.md](PATCH.md) 完成检查、安装和验证。补丁按文件识别版本，保留原版本功能。不要覆盖整个目录、删除 `.portable` 或重下权重。可以把下面这句话发给目标电脑的 AI。
+
+> 请按 https://github.com/MegalovaniA1/GPU-Exam-Inkling/blob/v2026.12.30.1/PATCH.md 在这台电脑上给原安装打补丁。保留模型和试卷，验证模型实际加载，告诉我以后双击哪个文件。
+
+**首次安装**请确认操作系统、芯片架构和磁盘空间。保留已有部署，优先下载上方完整包并核对 SHA-256，解压到新目录。进入含 `install.py` 的目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。如需固定用 CPU，请按[纯 CPU 步骤](#cpu)在每次运行时指定后端。涉及系统权限或 Apple 许可时交给用户本人。测试通过后执行 `--offline --preload`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
 
 | 系统 | 启动器 | 自动选择 |
 |---|---|---|
@@ -50,6 +60,10 @@ cd GPU-Exam-Inkling
 
 ## 2　首次安装、断网实测和启动
 
+**已装好模型，平时双击即可。** Windows 用 `一键启动-Windows.cmd`，Mac 用 `一键启动-Mac.command`。请在完整解压的目录中运行。Mac 若未保留执行权限，可在此目录用 `bash ./一键启动-Mac.command`。首次使用仍需先按下方步骤联网准备和离线自测。
+
+一键启动等同于给对应安装器加 `--offline --preload`。它在本机加载 Inkling 2 Mini，等模型就绪再打开浏览器，不下载、不发测试题。新服务默认 4K 常驻、独立答题，自动验算开、参考讲义关。保留终端，按 Ctrl+C 退出。若默认端口已有兼容服务，会重新打开原服务，保留当时的试卷和设置。若是其他安装目录的服务，请先退出它再切换。使用自定义 `--root` 或固定 CPU 时仍需带上相应参数。
+
 以下命令自动选择推理后端。如果想固定使用 CPU，请直接按[纯 CPU 运行](#cpu)的步骤操作。
 
 **Windows** 在 PowerShell 里按顺序执行。每条成功后再执行下一条。
@@ -57,7 +71,7 @@ cd GPU-Exam-Inkling
 ~~~powershell
 .\install.cmd --prepare-only
 .\install.cmd --offline --smoke
-.\install.cmd --offline
+.\install.cmd --offline --preload
 ~~~
 
 **Mac** 在终端中执行。路径有空格时用引号包住路径。
@@ -65,7 +79,7 @@ cd GPU-Exam-Inkling
 ~~~bash
 bash ./install.command --prepare-only
 bash ./install.command --offline --smoke
-bash ./install.command --offline
+bash ./install.command --offline --preload
 ~~~
 
 仅当源码安装提示匿名访问受限且希望继续使用该目录时，才需考虑 `.\install.cmd --login --prepare-only` 或 `bash ./install.command --login --prepare-only`。安装器会按需准备 GitHub 官方 CLI，登录由本人在浏览器完成。登录无法解决仓库配额耗尽。Intel Mac 若缺少编译工具，按系统提示运行 `xcode-select --install`，安装完成后重试。Windows 若系统拦截来源不明的脚本，请先核实下载来源与本机管理要求。
@@ -97,7 +111,7 @@ Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可�
 ~~~powershell
 .\install.cmd --backend cpu --ctx 4096 --lean --prepare-only
 .\install.cmd --backend cpu --ctx 4096 --lean --offline --smoke
-.\install.cmd --backend cpu --ctx 4096 --lean --offline
+.\install.cmd --backend cpu --ctx 4096 --lean --offline --preload
 ~~~
 
 **Mac · 终端**
@@ -105,7 +119,7 @@ Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可�
 ~~~bash
 bash ./install.command --backend cpu --ctx 4096 --lean --prepare-only
 bash ./install.command --backend cpu --ctx 4096 --lean --offline --smoke
-bash ./install.command --backend cpu --ctx 4096 --lean --offline
+bash ./install.command --backend cpu --ctx 4096 --lean --offline --preload
 ~~~
 
 自测应显示 **1024 维向量**，并在「独立答题实测」一行看到 **cpu、窗口 4096、选项 B**。以后启动直接用第三行。去掉 `--lean` 可改用常驻，省略 `--backend cpu` 则恢复自动选择。已有 [Windows CPU 4K 单题实测记录](docs/portable-tests.md)，Mac 仍需在目标机上验证完整主模型答题。
@@ -128,7 +142,7 @@ Windows CUDA 使用实际空闲显存选择已有的 CPU 分担层数。4K 至�
 
 **答题时按当时的余量复核。** 常驻模型不会重复扣除加载费用。优先释放已完成检索的向量缓存，8K 装不下时仍可回退 4K。若可用内存跌破 1.5 GiB、专用显存余量低于 192 MiB 或触及进程预算，程序可能停止推理并释放资源。整卷遇到失败会暂停，已答题保留。释放资源后先单独重答失败题，再继续整卷。检查按采样执行，不能阻止其他程序突然占满内存。
 
-**从旧版升级**请解压到新文件夹，保留旧目录。首次可用 `.\install.cmd --prepare-only --reuse "D:\旧版\.portable\GPUExam"` 复用已校验的模型。Mac 同样可用 `--reuse`。新目录不会自动带入旧试卷或答题记录，重要记录先在旧版导出。
+**只添加一键启动**请按 [PATCH.md](PATCH.md) 原地安装小补丁。**完整升级**请解压到新文件夹，保留旧目录。首次可用 `.\install.cmd --prepare-only --reuse "D:\旧版\.portable\GPUExam"` 复用已校验的模型。Mac 同样可用 `--reuse`。新目录不会自动带入旧试卷或答题记录，重要记录先在旧版导出。
 
 ### 验收步骤
 
@@ -139,6 +153,7 @@ Windows CUDA 使用实际空闲显存选择已有的 CPU 分担层数。4K 至�
 | `--platform-check` | 安装并检查课程、运行库、OCR 和本地网页。跳过模型，不能据此判定能答题 |
 | `--check` | 离线检查课程、程序、两个模型的完整性、OCR 和网页 |
 | `--offline --smoke` | 启动本机向量服务并产生 1024 维向量，再实际运行独立答题，要求选出 B |
+| `--offline --preload` | 一键启动。先加载模型再打开页面，不提交问题。只查资料或排障可单用 `--offline` |
 | `--offline --smoke --ctx 8192` | 试测 8K。注意打印的实际窗口，降到 4K 只算通过 4K |
 | `--backend cpu` | 强制主模型在 CPU 上运行，每次启动都要指定。也可传 `cuda`、`metal` 或默认的 `auto` |
 | `--lean` | 以省内存模式启动，空闲约 3 分钟后释放模型 |
