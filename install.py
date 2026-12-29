@@ -122,6 +122,8 @@ def serve(root,system,backend,args):
     import single_camera as cam
     app=cam.install()
     runtime_adapter.configure(root,app,backend)
+    import answer_stream
+    answer_stream.install(app,cam.single.simple)
     if system!=engines.WIN:
         import mac_ocr
         mac_ocr.install(root)
