@@ -1,8 +1,8 @@
 # GPU 架构与编程 · 离线学习助手
 
-**Windows 和 Mac 共用本仓库。** 首次联网安装，之后在本机浏览器使用。主模型为 Inkling 2 Mini，向量模型为 Qwen3 Embedding 0.6B。默认 4K、常驻、每题独立作答，保留 8K、省内存、原课件、可选检索、自由对话、计算验算、截图与拍照校对。
+**Windows 和 Mac 共用一个安装包，支持纯 CPU 答题，无需独立显卡。** 首次联网安装，之后在本机浏览器使用。主模型为 Inkling 2 Mini，向量模型为 Qwen3 Embedding 0.6B。默认 4K、常驻、每题独立作答，保留 8K、省内存、原课件、可选检索、自由对话、计算验算、截图与拍照校对。
 
-**[下载完整安装包（约 1.93 GB）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest/download/GPU-Exam-Inkling.zip)** · [发布记录与 SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest) · [安装和自测](#install)
+**[下载完整安装包（约 1.93 GB）](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest/download/GPU-Exam-Inkling.zip)** · [发布记录与 SHA-256](https://github.com/MegalovaniA1/GPU-Exam-Inkling/releases/latest) · [安装和自测](#install) · [纯 CPU 运行](#cpu) · [考场设置](#exam)
 
 一个仓库提供全部功能。完整包包含 15 个课程分片、讲义及原图、往年题、CUDA 和 CANN 资料、OCR、计算工具与测试卷。解压后首次运行由安装器联网准备环境和模型（两份权重共约 12.30 GB）。使用完整包无需 Git、Git LFS 或 GitHub 登录。
 
@@ -19,7 +19,7 @@
 
 ## 给负责安装的 AI
 
-先确认操作系统、芯片架构和磁盘空间。保留已有部署，优先下载上方完整包并核对 SHA-256，解压到新目录。进入含 `install.py` 的目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。涉及系统权限或 Apple 许可时交给用户本人。测试通过后执行 `--offline`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
+先确认操作系统、芯片架构和磁盘空间。保留已有部署，优先下载上方完整包并核对 SHA-256，解压到新目录。进入含 `install.py` 的目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。如需固定用 CPU，请按[纯 CPU 步骤](#cpu)在每次运行时指定后端。涉及系统权限或 Apple 许可时交给用户本人。测试通过后执行 `--offline`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
 
 | 系统 | 启动器 | 自动选择 |
 |---|---|---|
@@ -27,7 +27,7 @@
 | macOS 14 及以上，Apple 芯片 | `bash ./install.command` | 原生 arm64，优先 Metal，可退回 CPU |
 | macOS 14 及以上，Intel | `bash ./install.command` | x86_64 CPU。首次从固定源码编译，需要 Apple 命令行工具 |
 
-建议在本机 SSD 上预留 **25 GiB**，Windows 使用 NTFS，Mac 使用 APFS。避免 exFAT、同步盘和受保护的系统目录。Windows 推荐短路径，如 `D:\GPUExam`。目标笔记本为 RTX 3060 Laptop 6 GB、16 GB 内存。CPU 模式或 Mac 的统一内存需要容纳整个模型，建议 24 GB 及以上，4K 启动前需约 11 GiB 可用内存。8 GB 的 Mac 不适合这个模型。内存不足时请先关闭占用较大的应用。
+建议在本机 SSD 上预留 **25 GiB**，Windows 使用 NTFS，Mac 使用 APFS。避免 exFAT、同步盘和受保护的系统目录。Windows 推荐短路径，如 `D:\GPUExam`。目标笔记本为 RTX 3060 Laptop 6 GB、16 GB 内存。纯 CPU 或 Mac 统一内存模式下，建议整机内存 24 GB 及以上。16 GB 机器能否运行取决于[加载前的可用内存](#cpu)。
 
 ## 1　获取仓库
 
@@ -43,6 +43,8 @@ cd GPU-Exam-Inkling
 <a id="install"></a>
 
 ## 2　首次安装、断网实测和启动
+
+以下命令自动选择推理后端。如果想固定使用 CPU，请直接按[纯 CPU 运行](#cpu)的步骤操作。
 
 **Windows** 在 PowerShell 里按顺序执行。每条成功后再执行下一条。
 
@@ -74,6 +76,34 @@ bash ./install.command --offline
 
 Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可能共用硬链接，不能原地修改模型。首次用 `--root` 更换安装位置时，指定一个**尚不存在的目录路径**，由安装器创建。预先建好的空文件夹也会被拒绝。之后每次运行都传入同一路径。升级遇到版本不一致时保留旧安装，用新路径加 `--reuse`。旧版安装步骤见 [Windows 39 版说明](docs/windows39.md)。
 
+<a id="cpu"></a>
+
+### 纯 CPU 运行
+
+没有独显也能用同一份 Inkling 2 Mini 权重答题。`--backend cpu` 只指定主模型用 CPU 推理，查资料、自动验算和 OCR 仍可用。OCR 需要系统识别组件。
+
+**先看可用内存。** 加载主模型前，4K 至少需要 **11 GiB 可用内存**，8K 至少需要 **11.5 GiB**。16 GB 电脑建议先关闭占用较大的程序，从 4K 试起。省内存模式会在空闲时卸载模型，加载门槛不变。
+
+进入含 `install.py` 的目录，按顺序执行。第一行联网准备，第二行离线自测，第三行启动网页。已经完成安装的电脑可从第二行开始。若答题服务还在运行，先在原终端按 Ctrl+C 退出。
+
+**Windows · PowerShell**
+
+~~~powershell
+.\install.cmd --backend cpu --ctx 4096 --lean --prepare-only
+.\install.cmd --backend cpu --ctx 4096 --lean --offline --smoke
+.\install.cmd --backend cpu --ctx 4096 --lean --offline
+~~~
+
+**Mac · 终端**
+
+~~~bash
+bash ./install.command --backend cpu --ctx 4096 --lean --prepare-only
+bash ./install.command --backend cpu --ctx 4096 --lean --offline --smoke
+bash ./install.command --backend cpu --ctx 4096 --lean --offline
+~~~
+
+自测应显示 **1024 维向量**，并在「独立答题实测」一行看到 **cpu、窗口 4096、选项 B**。以后启动直接用第三行。去掉 `--lean` 可改用常驻，省略 `--backend cpu` 则恢复自动选择。已有 [Windows CPU 4K 单题实测记录](docs/portable-tests.md)，Mac 仍需在目标机上验证完整主模型答题。
+
 ## 3　怎样判定能在本机使用
 
 先看[双平台实测记录及到机验收](docs/portable-tests.md)。Windows 已实际调用 Inkling 答题，Mac 的平台检查通过后仍要在目标电脑运行 `--offline --smoke`。网页能打开只代表服务已启动。
@@ -84,7 +114,7 @@ Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可�
 | `--check` | 离线检查课程、程序、两个模型的完整性、OCR 和网页 |
 | `--offline --smoke` | 启动本机向量服务并产生 1024 维向量，再实际运行独立答题，要求选出 B |
 | `--offline --smoke --ctx 8192` | 试测 8K。注意打印的实际窗口，降到 4K 只算通过 4K |
-| `--backend cpu` | 诊断时优先使用 CPU。也可传 `cuda`、`metal` 或默认的 `auto` |
+| `--backend cpu` | 强制主模型在 CPU 上运行，每次启动都要指定。也可传 `cuda`、`metal` 或默认的 `auto` |
 | `--lean` | 以省内存模式启动，空闲约 3 分钟后释放模型 |
 | `--port 18771` | 默认端口已占用时换本地端口，勿停止其他程序 |
 
@@ -96,13 +126,31 @@ Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可�
 
 如果**只有 OCR 自检失败**，`--prepare-only` 和 `--offline --smoke` 可能以非零状态退出。确认课程、模型和页面都校验成功后，可先用 `--offline` 启动，单独验证文字答题。Windows 检查系统中文 OCR 组件，Mac 检查 Vision 自检。修复后重新运行离线自测并试拍，再确认 OCR 可用。若模型或课程校验也报错，请先处理对应错误。
 
-断开外网，在网页上依次试单选、读码、计算、多选和查讲义。用 [D 卷](ExamDF/papers/D.md) 和 [F 卷](ExamDF/papers/F.md) 练习，按 [答案及评分规则](ExamDF/README.md) 对照。旧批测工具面向 Windows 39 版，双平台先用本页自测和网页。不要把测试题导入资料库。再试 4K/8K 与两种内存模式，检查点击下一题后是否清空上下文并正常回答。考试前优先使用在目标机连续稳定通过的组合。
+断开外网，在网页上依次试单选、读码、计算、多选和查讲义。用 [D 卷](ExamDF/papers/D.md) 和 [F 卷](ExamDF/papers/F.md) 练习，按 [答案及评分规则](ExamDF/README.md) 对照。旧批测工具面向 Windows 39 版，双平台先用本页自测和网页。不要把测试题导入资料库。再试 4K/8K 与两种内存模式，检查点「新题」后是否清空题面并正常回答。考试前优先使用在目标机连续稳定通过的组合。
+
+<a id="exam"></a>
 
 ## 4　考试时怎么操作
 
-每道题单独提交。点 **拍照识题 → 拍照并识别**，同一画面保留题干、代码和全部选项。允许浏览器使用摄像头后，拍下照片即关闭取景。也可以直接粘贴截图或手动输入。对照照片检查否定词、数字、比较符号、数组下标和选项完整性，再点 **确认并答题**。选 **只填入题干** 时不会调用模型。
+**建议先用 4K 常驻模式独立答题，开启「自动验算」，关闭「参考讲义」。** 在目标电脑上先试几道题。带 NVIDIA 独显的 Windows 笔记本可用默认的自动选择，确认页面显示 CUDA。内存紧张或间歇使用时选「省内存」。长代码或需要多段原文时，再试已通过自测的 8K。
 
-Windows 文字识别依赖系统中文 OCR 语言组件，Mac 使用 Apple Vision。两边均保留离线代码识别与可编辑预览。OCR 自检不包含真实摄像头权限和纸张清晰度，需在目标设备上试拍。缺少 OCR 时仍可用文字问答。默认按独立题作答，需要讲义时再打开资料辅助。验算条件不完整时只提示复核，不强制改写首答。接着追问时使用自由对话。
+**常驻只保留加载好的模型。** 在「独立答题」页，常驻和省内存两种模式都不会把上一题的内容传给下一题。常驻能省去反复加载的等待。省内存会在空闲约 3 分钟后卸载主模型，下次答题时重新加载。需要结合上文追问时，切到「自由对话」。
+
+| 想做什么 | 在网页上怎么操作 |
+|---|---|
+| 答单选、多选、计算或读码题 | 粘贴完整题干、代码和选项，点「开始答题」。在「更多选项」里保持「自动验算」开启，题型默认自动，题面未标明时可手选。验算只覆盖能识别且条件足够的题目 |
+| 只想翻原文核对 | 点「查资料」，单独查看检索结果，不生成新答案。只看老师课件时，在「更多选项」勾选「仅课件」 |
+| 需要模型参考课程资料再答 | 课件特定定义、Replay 机制、生僻 API 等问题可先记下首答，勾选「参考讲义」后再点「开始答题」 |
+| 查昇腾资料 | 在「更多选项」取消「仅课件」，按需选择「CANN 专查」。只看原文时点「查 CANN」，希望模型使用资料时再勾选「参考讲义」并答题 |
+| 换一道题 | 点「新题」清空题面、代码、截图和回答。部分设置会保留，临时开启的「参考讲义」和「仅课件」用完后记得取消，CANN 范围恢复「自动识别」 |
+
+**为什么默认关闭「参考讲义」？** 直接答题时，检索片段不会占用上下文，能减少相似例题中的不同参数干扰。自动验算独立工作。勾选后，系统会尝试把相关摘录加入本题（RAG）。若两次答案不同，先对照原页核实题设、单位和适用条件。
+
+### 拍照与截图
+
+点 **拍照识题 → 拍照并识别**，同一画面保留题干、代码和全部选项。允许浏览器使用摄像头后，拍下照片即关闭取景。也可以直接粘贴截图或手动输入。对照照片检查否定词、数字、比较符号、数组下标和选项完整性，再点 **确认并答题**。选 **只填入题干** 时不会调用模型。
+
+Windows 文字识别依赖系统中文 OCR 语言组件，Mac 使用 Apple Vision。两边均保留离线代码识别与可编辑预览。OCR 自检不包含真实摄像头权限和纸张清晰度，需在目标设备上试拍。缺少 OCR 时仍可用文字问答。
 
 ## 5　版本和来源
 
