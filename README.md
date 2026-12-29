@@ -60,6 +60,8 @@ Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可�
 
 ## 3　怎样判定能在本机使用
 
+先看[双平台实测记录及到机验收](docs/portable-tests.md)。Windows 已实际调用 Inkling 答题，Mac 的平台检查通过后仍要在目标电脑运行 `--offline --smoke`。网页能打开只代表服务已启动。
+
 | 参数 | 作用 |
 |---|---|
 | `--platform-check` | 安装并检查课程、运行库、OCR 和本地网页。跳过模型，不能据此判定能答题 |
