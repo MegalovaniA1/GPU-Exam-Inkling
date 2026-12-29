@@ -75,7 +75,7 @@ function Install-ExamPython {
     $curl = Join-Path $bin 'curl.exe'
     if (-not [IO.File]::Exists($tar)) { throw 'Missing Windows tar.exe. Install 64-bit Python 3.13 with Tk, or update Windows.' }
     if (-not [IO.File]::Exists($archive)) {
-        if ($cliArgs -contains '--offline') { throw 'Python missing. Run online first or install 64-bit Python 3.13 with Tk.' }
+        if ($cliArgs -contains '--offline' -or $cliArgs -contains '--check') { throw 'Python missing. Run online first or install 64-bit Python 3.13 with Tk.' }
         if (-not [IO.File]::Exists($curl)) { throw 'Missing Windows curl.exe. Install 64-bit Python 3.13 with Tk, or update Windows.' }
         $tmp = Join-Path $tempDir ([guid]::NewGuid().ToString('N') + '.part')
         Write-Host 'Downloading project-local Python 3.13.18 for Windows x64...'

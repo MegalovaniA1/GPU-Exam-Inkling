@@ -1,139 +1,88 @@
 # GPU 架构与编程 · 离线学习助手
 
-在 Windows 上使用 Inkling 2 Mini 逐题答题，支持课程讲义、离线截图校对、CUDA 代码阅读与计算验算。默认运行 **39_独立答题.cmd**，在浏览器里切换 4K / 8K 和常驻 / 省内存。主模型和向量模型由接收机下载。
+**Windows 和 Mac 共用本仓库。** 首次联网安装，之后在本机浏览器使用。主模型为 Inkling 2 Mini，向量模型为 Qwen3 Embedding 0.6B。默认 4K、常驻、每题独立作答，保留 8K、省内存、原课件、可选检索、自由对话、计算验算、截图与拍照校对。
 
-> 本仓库用于私有设备间迁移。基础包含课程讲义、往年题面与图片。不要将本仓库、分片、原始材料或完整 Git 历史公开转发。访问出现 404 时，先让使用者在本机登录有读取权限的账号，不要在聊天中发送令牌。
+> 私有课程资料仅用于获授权设备。请勿公开仓库、历史、课程分片和题目图片。模型由接收机从原始发布源下载。不要把令牌、登录码、整份考卷或运行目录发送到聊天中。
 
-## 给接收机 AI 的任务
+## 给负责安装的 AI
 
-**全新 Windows 电脑先做 [第 1 节](#get)，再执行 [第 2 节的一条命令](#install)。** 先把仓库连同实际分片取到本机。已有配套迁移 ZIP 时可以直接解压，跳过 Git 下载。安装目录、下载目录和试卷输出目录要分别存放。
+先确认操作系统、芯片架构、磁盘空间和私库读取权限。只支持下表两种系统。先保留已有部署，进入本仓库的下载目录，**用系统对应的启动器执行 `--prepare-only`，再执行 `--offline --smoke`**。遇到需要账号授权、系统权限或 Apple 许可的操作交给用户本人。测试通过后执行 `--offline`，提供终端打印的本机网址。无需预装 Python、pip 包、全局 Ollama 或 CUDA Toolkit。
 
-先查已有目录和剩余空间，再按下面的顺序操作。保留已有安装和本地改动。先验证基础版、设备稳定性和截图功能，再验证 39 的独立页面和 D/F 卷。逐项说明实际通过、失败、未测和降档的情况。不能用开发机成绩代替接收机测试，也不要把测试卷导入知识库。
-
-| 我在哪一步 | 下一步 |
-|---|---|
-| 还没有装过 | 在一台联网的 Windows 电脑上完成 [1](#get) 到 [3](#models) |
-| 已有 21、25 或 26 和模型 | 在 [1](#get) 更新下载目录，跳过基础包解压，按 [2](#install) 安装 39，按 [3](#models) 核对已有模型 |
-| 准备离线使用 | 先完成 [4](#test) 测试，再按 [5](#use) 打开 39 |
-| 查看试卷 | [D 卷](ExamDF/papers/D.md) · [F 卷](ExamDF/papers/F.md) · [答案、评分及复测](ExamDF/README.md) |
-
-<a id="get"></a>
-
-## 1　下载或更新
-
-目标环境为 Windows x64、RTX 3060 Laptop 6 GB、16 GB 物理内存，按进程树 13 GiB 工作集和 6 GiB 专用显存预算运行。插电，保留系统管理的分页文件，建议准备至少 22 GiB 可用空间。安装 Git、Git LFS、64 位 Python 3.12 或 3.13（含 Tk）和可用的 NVIDIA 驱动。无需另装 CUDA Toolkit，也无需全局 Ollama 服务。以下命令使用 PowerShell，路径可以换成自己的可写数据盘。
-
-~~~powershell
-$repo = 'D:\GPUExam-download'
-$app = 'D:\GPUExam'
-git --version
-git lfs version
-python -IB -X utf8 -c "import sys,struct,tkinter; print(sys.version,8*struct.calcsize('P'),tkinter.TkVersion)"
-nvidia-smi --query-gpu=name,driver_version,memory.total,memory.free --format=csv
-~~~
-
-首次使用，在空位置克隆。已经有干净的完整克隆时，核对远端、分支后只做快进更新。有本地改动先保留，另选新的下载目录。网页的 Download ZIP 可能只有 LFS 指针。
-
-~~~powershell
-if (!(Test-Path -LiteralPath $repo)) {
-    git -c lfs.concurrenttransfers=3 clone --depth 1 https://github.com/MegalovaniA1/GPU-Exam-Inkling.git $repo
-    if ($LASTEXITCODE) { throw '克隆失败，请先核对私库权限、网络和磁盘空间' }
-} else {
-    if ((git -C $repo remote get-url origin) -notin @('https://github.com/MegalovaniA1/GPU-Exam-Inkling.git','git@github.com:MegalovaniA1/GPU-Exam-Inkling.git')) { throw '请核对仓库来源' }
-    if ((git -C $repo branch --show-current) -ne 'main' -or (git -C $repo status --porcelain)) { throw '保留本地改动，另选新目录' }
-    git -C $repo pull --ff-only
-    if ($LASTEXITCODE) { throw '更新失败，保留原目录' }
-}
-Set-Location -LiteralPath $repo
-git -c lfs.concurrenttransfers=3 lfs pull
-if ($LASTEXITCODE) { throw '分片未取全，请检查 Git LFS 和账号权限' }
-python -IB -X utf8 .\ExamDF\retest.py check
-if ($LASTEXITCODE) { throw 'D/F 试卷校验失败' }
-~~~
-
-只有旧版安装而没有完整克隆时，可以用 [增量下载方法](docs/upgrade39.md) 只取工具和两个 CANN 图片分片，跳过 13 个基础分片。不要把下载目录与安装目录混用。
-
-<a id="install"></a>
-
-## 2　安装独立答题版
-
-先关闭旧答题服务与批测，确认当前 PowerShell 仍有上一步的两个路径变量。推荐直接执行以下命令，安装器会依次调用下面第 2、3 节的原始程序。已有正确权重不重下。返回成功后直接做第 4 节。
-
-~~~powershell
-Set-Location -LiteralPath $repo
-python -IB -X utf8 .\first_start.py --root $app --download
-if ($LASTEXITCODE) { throw '准备未完成。先排查具体报错，保留现有文件和分片。' }
-~~~
-
-去掉 `--download` 可全程使用本地已有模型，缺少文件时会明确停止。安装完成仅表示文件就绪，也要看中文 OCR 语言检查的提示和后续真机测试。
-
-如果主模型下载长期没有进度，先按 Ctrl+C 停止本次下载，等命令退出后再用下面这条命令续传。保留原路径和 .part 文件，不要同时开两份。小分片模式只改变主模型的传输方式，每次最多并行下载 4 段，每段 8 MiB。仍由原安装器核对完整文件的大小与 SHA-256，校验通过才会生成正式模型文件。
-
-~~~powershell
-Set-Location -LiteralPath $repo
-python -IB -X utf8 .\first_start.py --root $app --download --small-parts
-if ($LASTEXITCODE) { throw '续传未完成，请保留已有分片并查阅 docs/models.md' }
-~~~
-
-### 需要分步安装时
-
-**只运行 prepare.py 得到的是基础包和 OCR，还要运行 install_39.py。**
-
-~~~powershell
-Set-Location -LiteralPath $repo
-if (!(Test-Path -LiteralPath $app)) {
-    python -IB -X utf8 .\prepare.py --dest $app
-    if ($LASTEXITCODE) { throw '基础包准备失败，请检查 13 个分片和目标路径' }
-}
-if (!(Test-Path -LiteralPath (Join-Path $app 'run.cmd'))) { throw '安装目录应直接包含 run.cmd' }
-python -IB -X utf8 .\install_39.py --root $app
-if ($LASTEXITCODE) { throw '独立答题组件未装好，保留旧目录并查看错误提示' }
-python -IB -X utf8 .\install_39.py --root $app --check
-if ($LASTEXITCODE) { throw '新组件复核未通过' }
-~~~
-
-安装器验证原版 1,836 项、OCR、独立答题组件和 CANN 配图，保留原始入口。相同版本可重复核对，目录冲突或内容不一致会停止。D/F 卷和复测工具只留在下载目录。
-
-<a id="models"></a>
-
-## 3　联网准备模型
-
-已装好两种模型时直接执行 verify。首次安装或缺文件时先执行 download，可重跑续传。主模型为 Inkling-2-Mini-UD-IQ3_XXS.gguf，向量模型为 qwen3-embedding:0.6b，合计约 11.46 GiB。使用项目锁定的版本和哈希，文件明细见[模型说明](docs/models.md)。
-
-~~~powershell
-Set-Location -LiteralPath $app
-# 首次安装时先执行下面两行，已有模型可直接跳到 verify
-python -IB -X utf8 setup/models.py download
-if ($LASTEXITCODE) { throw '未完成下载，保留已有文件。用 setup/models.py probe 排查联网问题' }
-python -IB -X utf8 setup/models.py verify
-if ($LASTEXITCODE) { throw '模型文件不符，停止后续测试' }
-~~~
-
-<a id="test"></a>
-
-## 4　断网测试
-
-每次新测准备一个独立的输出目录。两卷四档均使用同一轮目录，只有继续原来中断的那轮才复用。先关掉所有旧服务并确认 18766 端口已释放，防止新启动器连到旧目录。不要关闭其他应用的进程。
-
-1. 关闭其他答题服务，按[原稳定性测试流程](BASE.md#stability)顺序执行 quick 和 full，检查实际窗口、检索、长代码、资源与 C 卷成绩。已有完整记录时先核对记录对应的电脑、基础版本和模型。按[截图测试](BASE.md#ocr)完成 OCR 校对后退出原服务。这两项验证基础功能。
-2. 从安装目录启动 **39_独立答题.cmd**。访问 [127.0.0.1:18766](http://127.0.0.1:18766/)，确认页面显示“独立答题”和“新题”。用一道卷外选择题预热，按“新题”确认旧代码、题干和答案被清空。测试一次截图识别，校对并确认可以手动修改。
-3. 在下载目录按 [D/F 双档复测](ExamDF/README.md) 完成 D 4K、D 8K、F 4K、F 8K。每档核对常驻和实际窗口，先关掉参考讲义，保留自动验算，再用卷外题预热。若刚用过讲义检索，退出并重开 39 以释放向量服务。运行中不并行聊天、答题或切档。结果在本轮输出目录的 D、F 子目录。只做自检或只跑了一档须如实标注。未收回的请求不自动重发。
-4. 汇报两档的得分、答对数、平均和中位用时、与开发机不同的题号，以及异常、降档、冷启动和布局差异。只在该机实测稳定后使用 8K。接口采样不能代替全程资源监控。
-
-| 开发机参考 | 4K | 8K |
+| 系统 | 启动器 | 自动选择 |
 |---|---|---|
-| D 卷复测 | 50/50，12.09 秒/题 | 50/50，12.18 秒/题 |
-| F 卷新题 | 50/50，15.00 秒/题 | 50/50，14.97 秒/题 |
+| Windows 10/11 x64 | `.\install.cmd` | 先查实际 CUDA 设备与可用显存。没有合适的 NVIDIA 设备就用 CPU |
+| macOS 14 及以上，Apple 芯片 | `bash ./install.command` | 原生 arm64，优先 Metal，可退回 CPU |
+| macOS 14 及以上，Intel | `bash ./install.command` | x86_64 CPU。首次从固定源码编译，需要 Apple 命令行工具 |
 
-两套各 50 道选择题，每题 2 分。两档重复相同题面，D 卷有两题经自动验算改对。开发机使用 RTX 4070 Ti SUPER，工作集峰值 8.70 GiB，专用显存峰值 4.45 GiB，私有提交峰值 13.65 GiB。模型已预热，未计 OCR。接收机的内存、速度和长代码效果须另测。这两套题现已收录为回归测试。
+建议在本机 SSD 上预留 **25 GiB**，Windows 使用 NTFS，Mac 使用 APFS。避免 exFAT、同步盘和受保护的系统目录。Windows 推荐短路径，如 `D:\GPUExam`。目标笔记本为 RTX 3060 Laptop 6 GB、16 GB 内存。CPU 模式或 Mac 的统一内存需要容纳整个模型，建议 24 GB 及以上，4K 启动前需约 11 GiB 可用内存。8 GB 的 Mac 不适合这个模型。内存不足时请先关闭占用较大的应用。
 
-<a id="use"></a>
+## 1　获取仓库
 
-## 5　离线使用
+- 能在浏览器中打开私库时，可使用 **Code → Download ZIP**，完整解压后进入含 `install.py` 的目录。若只有 Git LFS 指针而本机还没有可用的 GitHub 登录，运行下面的 `--login` 命令。安装器会获取并校验 GitHub 官方 CLI，由你在浏览器完成登录。网页已经登录与命令行授权是两件事。
+- 已配置 Git 和 Git LFS 的设备也可以在新目录执行以下命令。若已有仓库，先核对远端和本地改动。有改动就换目录，勿强制覆盖。私库显示 404 时先检查账号权限。
 
-- 双击 **39_独立答题.cmd**，保留启动窗口。默认 4K 常驻，鼠标悬停可看各模式说明。省内存模式空闲约 3 分钟后卸载主模型。长代码可切换 8K，资源不足时留意降档提示。
-- 每道题先点“新题”，一次粘贴完整题干、代码和选项，按 Ctrl+Enter。截图可粘贴到识题区，先检查运算符、括号、下标和选项，再填入题干。需要沿用上题的程序时显式带入。
-- 需要课程依据时打开“参考讲义”。只查资料可翻讲义或查看往年题，输入“图1993”可核对原图。需要上下文时另用“自由对话”。考试入口不带上题历史。
-- 在原启动窗口按 Ctrl+C 停止服务。不要同时开 39 和 25、26。没有模型时仍可直接打开课程 PDF 或本地速查页。
+~~~sh
+git clone --depth 1 https://github.com/MegalovaniA1/GPU-Exam-Inkling.git
+cd GPU-Exam-Inkling
+~~~
 
-[基础版完整部署文档](BASE.md) · [模型与下载排错](docs/models.md) · [故障与核验说明](docs/deploy.md) · [D/F 卷复测](ExamDF/README.md)
+## 2　首次安装、断网实测和启动
+
+**Windows** 在 PowerShell 里按顺序执行。每条成功后再执行下一条。
+
+~~~powershell
+.\install.cmd --prepare-only
+.\install.cmd --offline --smoke
+.\install.cmd --offline
+~~~
+
+**Mac** 在终端中执行。路径有空格时用引号包住路径。
+
+~~~bash
+bash ./install.command --prepare-only
+bash ./install.command --offline --smoke
+bash ./install.command --offline
+~~~
+
+若第一步提示需要 GitHub 登录，改用 `.\install.cmd --login --prepare-only` 或 `bash ./install.command --login --prepare-only`，再接着做离线实测。已取得完整课程分片就不需要登录。Intel Mac 若缺少编译工具，按系统提示运行 `xcode-select --install`，安装完成后重试。Windows 若系统拦截来源不明的脚本，请先核实下载来源与本机管理要求。
+
+也可直接双击 Windows 的 `install.cmd`，或在 Mac 上执行 `bash ./install.command`，按需补齐文件并打开网页。默认地址为 [http://127.0.0.1:18770/](http://127.0.0.1:18770/)。终端保持打开，按 Ctrl+C 停止。启动器会优先使用兼容的本地 64 位 Python 3.12/3.13，缺少时自动安装仓库专用 Python。无需修改 PATH。
+
+安装器验证 15 个课程分片、1422 张讲义图和答题组件，安装匹配的引擎，再按文件大小与 SHA-256 校验两个模型。模型约 12.30 GB，首次安装请留足下载时间。中断后重跑原命令，可继续下载权重。程序与缓存默认放在本仓库的 `.portable/` 内。请保留仓库与这个目录，不要将已安装的运行环境直接复制到另一种操作系统。
+
+**复用旧模型**时，`--reuse` 传原来的 GPUExam 安装根目录，不能传单个模型文件。首次部署可把下列命令换到第 1 步。
+
+~~~powershell
+.\install.cmd --reuse "D:\旧版\GPUExam" --prepare-only
+~~~
+
+Mac 同样接受 `--reuse "/Volumes/资料/GPUExam"`。同一卷的大文件可能共用硬链接，不能原地修改模型。需要更换安装位置时使用 `--root` 指定新空目录，之后每次运行都传入同一路径。升级遇到版本不一致时保留旧安装，用新目录加 `--reuse`。旧版安装步骤见 [Windows 39 版说明](docs/windows39.md)。
+
+## 3　怎样判定能在本机使用
+
+| 参数 | 作用 |
+|---|---|
+| `--platform-check` | 安装并检查课程、运行库、OCR 和本地网页。跳过模型，不能据此判定能答题 |
+| `--check` | 离线检查课程、程序、两个模型的完整性、OCR 和网页 |
+| `--offline --smoke` | 启动本机向量服务并产生 1024 维向量，再实际运行独立答题，要求选出 B |
+| `--offline --smoke --ctx 8192` | 试测 8K。注意打印的实际窗口，降到 4K 只算通过 4K |
+| `--backend cpu` | 诊断时优先使用 CPU。也可传 `cuda`、`metal` 或默认的 `auto` |
+| `--lean` | 以省内存模式启动，空闲约 3 分钟后释放模型 |
+| `--port 18771` | 默认端口已占用时换本地端口，勿停止其他程序 |
+
+验收时记录操作系统、实际选择的后端、实际窗口、向量是否成功、答题选项和冷启动耗时。自动回退后以后端实际状态为准。窗口保护为 8K 尝试失败回到 4K，4K 仍不足时报告原因。Windows NVIDIA 沿用 13 GiB 工作集和 6 GiB 专用显存预算。Mac 的统一内存与 Windows 显存口径不同。程序的资源保护不能替代目标机实测。
+
+断开外网，在网页上依次试单选、读码、计算、多选和查讲义。用 [D 卷](ExamDF/papers/D.md) 和 [F 卷](ExamDF/papers/F.md) 练习，按 [答案及评分规则](ExamDF/README.md) 对照。旧批测工具面向 Windows 39 版，双平台先用本页自测和网页。不要把测试题导入资料库。再试 4K/8K 与两种内存模式，检查点击下一题后是否清空上下文并正常回答。考试前优先使用在目标机连续稳定通过的组合。
+
+## 4　考试时怎么操作
+
+每道题单独提交。点 **拍照识题 → 拍照并识别**，同一画面保留题干、代码和全部选项。允许浏览器使用摄像头后，拍下照片即关闭取景。也可以直接粘贴截图或手动输入。对照照片检查否定词、数字、比较符号、数组下标和选项完整性，再点 **确认并答题**。选 **只填入题干** 时不会调用模型。
+
+Windows 文字识别依赖系统中文 OCR 语言组件，Mac 使用 Apple Vision。两边均保留离线代码识别与可编辑预览。OCR 自检不包含真实摄像头权限和纸张清晰度，需在目标设备上试拍。缺少 OCR 时仍可用文字问答。默认按独立题作答，需要讲义时再打开资料辅助。验算条件不完整时只提示复核，不强制改写首答。接着追问时使用自由对话。
+
+## 5　版本和来源
+
+- 主模型及向量模型沿用 [课程版模型说明](docs/models.md) 中的校验值。下载清单在已校验基础包的 `setup/models.py`。
+- [llama.cpp b13681](https://github.com/ggml-org/llama.cpp/releases/tag/b13681) 和 [Ollama 0.40.25](https://github.com/ollama/ollama/releases/tag/v0.40.25) 由本程序独立启动。Intel Mac 从同一提交构建，自动准备 [CMake 3.31.10](https://github.com/Kitware/CMake/releases/tag/v3.31.10)。
+- [Python 独立发行包](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) 及按需使用的 [GitHub CLI](https://github.com/cli/cli/releases/tag/v2.108.0) 均固定版本并校验 SHA-256。
+- 原 [Windows 基础包与稳定性记录](BASE.md) 和 [部署资料](docs/deploy.md) 保留。旧设备的测试成绩不能代表新设备。

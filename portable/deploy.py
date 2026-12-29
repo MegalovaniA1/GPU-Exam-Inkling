@@ -101,13 +101,17 @@ def validate(root,system,full):
     if data['version']!=version(system) or data['system']!=system:
         raise RuntimeError('安装版本或平台有变化，请换用新 --root 并用 --reuse 指定旧模型目录。')
     check=data['files']
+    install_ocr.verify_file(root/'files.sha256.json',install_ocr.BASE)
+    for k,h in read(root/'files.sha256.json').items():
+        if included(k,system) and check.get(k)!=h:
+            raise ValueError('基础文件清单不同 '+k)
     if len(check)<2600:
         raise ValueError('安装清单不完整。')
     for k,p in extras().items():
         if engines.digest(p)!=check.get(k):
             raise ValueError('组件与安装清单不一致 '+k)
     for k,h in check.items():
-        if not full and not k.endswith(('.py','.js','.html','.css','.ps1')):continue
+        if not full and not k.endswith(('.py','.js','.html','.css','.ps1','.exe','.dll')):continue
         p=root/k
         if not p.resolve().is_relative_to(root) or p.is_symlink() or not p.is_file() or engines.digest(p)!=h:
             raise ValueError('程序或课程文件校验不符，未覆盖 '+str(p))
@@ -115,13 +119,13 @@ def validate(root,system,full):
         raise ValueError('课程索引数量不符。')
     print(f'课程文件 {"完整校验" if full else "启动检查"}通过，共 {len(check)} 个文件，1422 张讲义图。',flush=True)
 
-def ensure(root,system,offline,check=False):
+def ensure(root,system,offline,check=False,login=False):
     if os.path.lexists(root):
         validate(root,system,check)
         return
     if check:
         raise FileNotFoundError(f'请先联网安装，未找到 {root}')
-    course_parts.ensure(REPO,offline=offline)
+    course_parts.ensure(REPO,offline=offline,login=login)
     root.parent.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory(prefix='.gpu-staging-',dir=root.parent) as tmp:
         stage=Path(tmp)/'app'

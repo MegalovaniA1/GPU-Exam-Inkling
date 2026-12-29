@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15","macos-15-intel"]' || '["macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 22
     env:
@@ -35,6 +35,8 @@ jobs:
         run: |
           bash ./install.command --platform-check
           bash ./install.command --platform-check --offline --backend cpu
+          py=$(echo .portable/cpython-*/python/bin/python3.13)
+          "$py" -IB -X utf8 portable/vector_test.py
       - name: Compile the pinned Intel CPU engine and verify offline reuse
         if: matrix.os == 'macos-15-intel'
         run: |

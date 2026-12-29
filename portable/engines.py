@@ -160,7 +160,12 @@ def select(root,system,requested='auto'):
     selected='cpu'
     if requested!='cpu' and system!=INTEL:
         try:
-            selected=device(run_binary(accelerator,'--list-devices'),system)
+            detected=run_binary(accelerator,'--list-devices')
+            selected=device(detected,system)
+            free=re.search(r'(?mi)^\s*CUDA0\s*:.*?\b(\d+)\s+MiB free',detected)
+            if selected=='cuda' and requested=='auto' and free and int(free[1])<3540:
+                print('CUDA0 当前空余显存不足以安全启动 4K，自动选择 CPU。')
+                selected='cpu'
         except (OSError,subprocess.SubprocessError):
             print('未能枚举可用加速设备，检查 CPU 后端。')
     if requested not in ('auto',selected):

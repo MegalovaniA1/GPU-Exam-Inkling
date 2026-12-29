@@ -160,7 +160,7 @@ def _download(path, spec, token):
                 tmp.unlink(missing_ok=True)
 
 
-def ensure(repo: Path, *, offline: bool = False) -> None:
+def ensure(repo: Path, *, offline: bool = False, login: bool = False) -> None:
     parts = repo / 'parts'
     if not parts.is_dir() or parts.is_symlink() or parts.is_junction():
         raise ValueError('缺少实际的 parts 分片目录，请使用完整的仓库下载目录。')
@@ -176,9 +176,14 @@ def ensure(repo: Path, *, offline: bool = False) -> None:
     missing = {k: v for k, v in missing.items() if _pending(parts / k, v)}
     if not missing:
         return
-    token = _command(['gh', 'auth', 'token', '--hostname', 'github.com'], repo)
+    if login:
+        from gh_login import sign_in
+        token=sign_in(repo)
+    else:
+        token = _command(['gh', 'auth', 'token', '--hostname', 'github.com'], repo)
     if not token or not token.isascii() or any(c <= 32 for c in token):
-        raise RuntimeError(f'还有 {len(missing)} 个未下载的 Git LFS 分片。' + _HELP)
+        raise RuntimeError(f'还有 {len(missing)} 个未下载的 Git LFS 分片。请在联网安装命令后加 --login，'
+                           '由安装器准备 GitHub CLI 并由本人在浏览器登录。' + _HELP)
     for i, (name, spec) in enumerate(missing.items(), 1):
         print(f'GitHub LFS 课程分片 {i}/{len(missing)}  {name}', flush=True)
         _download(parts / name, spec, token)

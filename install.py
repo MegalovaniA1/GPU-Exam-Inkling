@@ -24,6 +24,7 @@ def cli():
     ap.add_argument('--root',type=Path,help='新程序目录，默认 .portable/GPUExam')
     ap.add_argument('--reuse',type=Path,help='仅复用本机原 GPUExam 中通过校验的模型')
     ap.add_argument('--offline',action='store_true',help='不访问网络获取组件或模型')
+    ap.add_argument('--login',action='store_true',help='仅在私库分片缺失时启动 GitHub 官方网页登录')
     ap.add_argument('--backend',choices=('auto','cuda','metal','cpu'),default='auto')
     ap.add_argument('--ctx',type=int,choices=(4096,8192),default=4096)
     ap.add_argument('--lean',action='store_true',help='从省内存模式启动')
@@ -124,13 +125,19 @@ def serve(root,system,backend,args):
     if system!=engines.WIN:
         import mac_ocr
         mac_ocr.install(root)
+    render=cam.single.simple.fresh_page
+    badge=(REPO/'portable/backend.js').read_bytes()
+    def page(*args,**kwargs):
+        return render(*args,**kwargs).replace(b'</body>',b'<script>'+badge+b'</script></body>',1)
+    cam.single.simple.fresh_page=page
     test=args.smoke or args.check or args.prepare_only or args.platform_check
+    ocr_error=None
     if test or not (root/'state'/'.ocr-ready').is_file():
         try:
             check_ocr(system,root)
             (root/'state'/'.ocr-ready').touch()
         except (RuntimeError,OSError) as exc:
-            if test:raise
+            ocr_error=exc
             print(f'识别功能未通过自检。{exc} 仍可使用文字答题。')
     engine=app.ReaderEngine(args.ctx)
     try:
@@ -143,7 +150,7 @@ def serve(root,system,backend,args):
             info=request(port,'/api/home')
             html=request(port,'/')
             if (not info.get('independent_questions') or info['count']!=1422 or
-                    not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion'))):
+                    not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion','portable-backend'))):
                 raise RuntimeError('单题服务、讲义或拍照页面检查失败。')
             print(f'本机独立答题页面通过。实际选择 {info["backend"].upper()}，{info["ctx"]//1024}K。',flush=True)
             if info.get('backend_notice'):print(info['backend_notice'])
@@ -157,6 +164,8 @@ def serve(root,system,backend,args):
                 print('答题地址',url,'  关闭此终端或按 Ctrl+C 结束。',flush=True)
                 if not args.no_browser:webbrowser.open(url)
                 while True:time.sleep(1)
+            if ocr_error:
+                raise RuntimeError('上述测试已执行，但 OCR 自检未通过。'+str(ocr_error))
     finally:
         engine.close()
 
@@ -173,12 +182,19 @@ def main():
     root=root.resolve()
     reuse=args.reuse.expanduser().resolve() if args.reuse else None
     offline=args.offline or args.check
+    if offline and args.login:
+        raise ValueError('离线检查不能启动网页登录。')
     tmp=HOME/'tmp'
     tmp.mkdir(parents=True,exist_ok=True)
     os.environ.update(TMPDIR=str(tmp),TEMP=str(tmp),TMP=str(tmp),PYTHONDONTWRITEBYTECODE='1')
     # Installer authentication must not be forwarded to model or OCR subprocesses.
-    with lock(HOME/'install.lock'):
-        deploy.ensure(root,system,offline,args.check or args.smoke)
+    if args.check and not root.is_dir():
+        raise FileNotFoundError(f'请先联网安装，未找到 {root}')
+    root.parent.mkdir(parents=True,exist_ok=True)
+    with lock(HOME/'install.lock'), lock(root.parent / ('.'+root.name+'.gpu.lock')):
+        deploy.ensure(root,system,offline,args.check,args.login)
+        if args.smoke:
+            deploy.validate(root,system,True)
         for key in ('GH_TOKEN','GITHUB_TOKEN','GIT_ASKPASS','GITHUB_PAT'):
             os.environ.pop(key,None)
         engines.ensure(root,system,HOME/'downloads',offline)

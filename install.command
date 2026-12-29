@@ -34,7 +34,7 @@ if [ -z "${SSL_CERT_FILE:-}" ] && [ -r /etc/ssl/cert.pem ]; then
     export SSL_CERT_FILE=/etc/ssl/cert.pem
 fi
 offline=0
-for arg in "$@"; do if [ "$arg" = --offline ]; then offline=1; fi; done
+for arg in "$@"; do if [ "$arg" = --offline ] || [ "$arg" = --check ]; then offline=1; fi; done
 
 use_local_tk() {
     export TCL_LIBRARY="$1/python/lib/tcl9.0" TK_LIBRARY="$1/python/lib/tk9.0"
