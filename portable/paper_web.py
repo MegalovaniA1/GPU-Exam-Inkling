@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+import sys
 from threading import BoundedSemaphore
 from urllib.parse import unquote, urlsplit
 
@@ -19,10 +20,25 @@ TYPES = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.bcmap': 'applica
 # Home uses the release's inline-only policy. Keep it intact.
 ENTRY = b''.join(b'<script>' + (HERE/file).read_bytes() + b'</script>'
                  for file in ('paper_entry.js','choice_guard.js'))
-PRINT_CALL = b"""  if(whole && window.readPrintedExam && window.CudaScan && $('scanEngine')?.value==='auto'){
+PRINT_CALL = b"""  let tryPhoto=false;
+  if(whole && window.readPrintedExam && window.CudaScan && $('scanEngine')?.value==='auto'){
     const printed=await window.readPrintedExam(png);
     if(!active())return;
-    if(printed){display(printed);return}
+    if(printed){window.photoAssist?.remember(printed);display(printed);return}
+    tryPhoto=!!window.photoAssist;
+  }
+"""
+COMPARE = b"""  if(tryPhoto && active()){
+    const other=answer.ok && result.ok ? result.text : '';
+    if(window.photoAssist.needsPhoto(other)){
+      const source=await window.photoAssist.region(canvas,x,y,w,h);
+      if(!active())return;
+      const recovered=source && await window.readPrintedExam(source,undefined,false,true);
+      if(!active())return;
+      if(recovered && window.photoAssist.prefer(recovered,other)){
+        window.photoAssist.remember(recovered);display(recovered);return
+      }
+    }
   }
 """
 CAP = 16 * 1024 * 1024
@@ -30,16 +46,20 @@ CAP = 16 * 1024 * 1024
 
 def install(app, simple, engine, state_path, printer=None):
     def ask(req, event, stop):
+        from answer_stream import interruptible
+
         def abort():
             if stop.is_set():
-                raise RuntimeError('服务已停止。')
+                cancelled = getattr(sys.modules.get('ink_runtime'), 'Cancelled', RuntimeError)
+                raise cancelled('已停止本题。')
         # Same validation, lock, independent reader, auto checks and backend as /api/ask.
         data = app.validate(req)
         while not engine.runtime.lock.acquire(timeout=.4):
             abort()
         try:
             abort()
-            return engine.answer(data, event, abort)
+            with interruptible(engine.runtime, stop):
+                return engine.answer(data, event, abort)
         finally:
             engine.runtime.lock.release()
 
@@ -53,8 +73,10 @@ def install(app, simple, engine, state_path, printer=None):
         entry=ENTRY
         if printer:
             hook=b"  const answer=await fetch('/api/ocr/'+(isCode?'code':'text'),"
-            if html.count(hook)==1:
+            compare=b"  if(whole&&window.CudaScan&&$('scanEngine').value!=='windows'){"
+            if html.count(hook)==1 and html.count(compare)==1:
                 html=html.replace(hook,PRINT_CALL+hook,1)
+                html=html.replace(compare,COMPARE+compare,1)
                 entry+=b'<script>'+ (HERE/'print_pass.js').read_bytes()+b'</script>'
         return html.replace(b'</body>', entry + b'</body>', 1)
 
@@ -127,7 +149,7 @@ def install(app, simple, engine, state_path, printer=None):
             if self.path=='/api/ocr/print':
                 self.close_connection=True
                 mode=self.headers.get('X-Exam-Print')
-                if (not self.access() or mode not in ('page','question') or
+                if (not self.access() or mode not in ('page','question','photo') or
                         len(self.headers.get_all('Host',[]))!=1):
                     return self._reject_post(403)
                 try:
@@ -139,7 +161,9 @@ def install(app, simple, engine, state_path, printer=None):
                         len(self.headers.get_all('Content-Length',[]))!=1):
                     return self._reject_post(400)
                 data=self.rfile.read(size)
-                result=printer.read(data,mode=='page') if printer and len(data)==size else None
+                result=None
+                if printer and len(data)==size:
+                    result=printer.read(data,photo=True) if mode=='photo' else printer.read(data,mode=='page')
                 return self.reply(result or dict(ok=False))
             if self.path not in ('/api/paper/import', '/api/paper/command'):
                 if self.path in ('/api/context','/api/memory/mode','/api/memory/release','/api/ask','/api/chat','/api/search') and queue.running:

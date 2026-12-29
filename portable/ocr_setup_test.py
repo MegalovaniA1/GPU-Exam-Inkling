@@ -21,6 +21,7 @@ class Setup(unittest.TestCase):
         self.dst=self.home/'exam-ocr'
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.enterContext(patch.object(ocr,'MODEL_SHA',hashlib.sha256(b'model').hexdigest()))
+        self.enterContext(patch.object(ocr,'DET_SHA',hashlib.sha256(b'det').hexdigest()))
         self.enterContext(patch.object(ocr.sys,'platform','win32'))
         self.run_proc=self.enterContext(patch.object(ocr.subprocess,'run',side_effect=AssertionError('unexpected pip')))
 
@@ -32,6 +33,7 @@ class Setup(unittest.TestCase):
         for fn in ('LICENSE.rapidocr','MODEL_LICENSES.md'):
             (dst/fn).touch()
         (dst/'rec.onnx').write_bytes(b'model')
+        (dst/'det.onnx').write_bytes(b'det')
         (dst/ocr.MARK).write_text(json.dumps(ocr._stamp()),encoding='utf8')
 
     def test_offline_no_install_or_writes(self):
@@ -63,6 +65,22 @@ class Setup(unittest.TestCase):
         self.assertFalse(ocr.prepare(self.home))
         self.assertEqual((self.dst/'local.txt').read_bytes(),b'keep')
         self.run_proc.assert_not_called()
+
+    def test_upgrade_detector_only_and_offline_fallback(self):
+        self.fake_build(self.home,self.dst)
+        det=self.dst/'det.onnx'
+        det.unlink()
+        with patch.object(ocr,'_build',side_effect=RuntimeError('no network')) as add:
+            self.assertTrue(ocr.prepare(self.home,offline=True))
+            add.assert_not_called()
+            self.assertTrue(ocr.prepare(self.home))
+            self.assertTrue(add.call_args.kwargs['det_only'])
+        self.assertFalse(det.exists())
+        self.assertEqual((self.dst/'rec.onnx').read_bytes(),b'model')
+        det.write_bytes(b'other')
+        self.assertFalse(ocr.detector_ready(self.dst))
+        self.assertTrue(ocr.prepare(self.home))
+        self.assertEqual(det.read_bytes(),b'other')
 
     def test_failed_build_keeps_previous(self):
         self.fake_build(self.home,self.dst)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 import re
 import secrets
@@ -200,6 +201,8 @@ class PaperQueue:
         self.ask = ask
         self.lock = threading.RLock()
         self.stop = threading.Event()
+        self._cancel = None
+        self._attempt = ''
         self.running = self.pausing = False
         self.live = ''
         self.thread = None
@@ -219,6 +222,7 @@ class PaperQueue:
     def state(self, since=None):
         with self.lock:
             status = dict(running=self.running, pausing=self.pausing, live=self.live,
+                          attempt=self._attempt, stopping=self._cancel is not None and self._cancel.is_set(),
                           rev=self.doc['rev'], message=self.doc['message'])
             if since != self.doc['rev']:
                 status['paper'] = deepcopy(self.doc)
@@ -231,6 +235,16 @@ class PaperQueue:
         with self.lock:
             if 'current' in req and req['current'] != self.doc['uid']:
                 raise ValueError('另一页面已切换试卷，请刷新后再操作。')
+            if action == 'stop':
+                # A mark changes the revision mid-question. A retry reuses the
+                # same row key. Only the exact in-flight attempt can be stopped.
+                if (not self._attempt or req.get('attempt') != self._attempt
+                        or req.get('current') != self.doc['uid']):
+                    raise ValueError('本次作答已结束，未停止其他题目。请核对当前进度。')
+                self.pausing = True
+                self.live = '正在停止本题…'
+                self._cancel.set()
+                return self.state()
             if action == 'mark':
                 # A click may span a worker checkpoint. Target the immutable row,
                 # never the current index or an old copy of the whole paper.
@@ -285,10 +299,11 @@ class PaperQueue:
             self.thread.start()
             return self.state()
 
-    def _event(self, kind, text):
+    def _event(self, cancel, kind, text):
         if kind == 'status':
             with self.lock:
-                self.live = str(text)[:140]
+                if self._cancel is cancel and not cancel.is_set():
+                    self.live = str(text)[:140]
 
     def _worker(self, plan):
         try:
@@ -304,9 +319,11 @@ class PaperQueue:
                     self.live = '准备本机模型…'
                     self._commit(draft)
                     req = request_for(row, draft['settings'])
+                    self._cancel = cancel = threading.Event()
+                    self._attempt = secrets.token_hex(12)
                 start = time.perf_counter()
                 try:
-                    data = self.ask(req, self._event, self.stop)
+                    data = self.ask(req, partial(self._event, cancel), cancel)
                     result = record_answer(row, req, data, time.perf_counter() - start)
                     status = 'review' if result['warning'] else 'done'
                 except Exception as exc:
@@ -316,8 +333,17 @@ class PaperQueue:
                     status = 'error'
                 with self.lock:
                     draft = deepcopy(self.doc)
-                    draft['items'][i].update(status=status, result=result)
+                    self._cancel = None
+                    self._attempt = ''
                     self.live = ''
+                    if cancel.is_set():
+                        # An answer may arrive after cancellation, even when the
+                        # backend never checked abort(). Keep earlier attempts only.
+                        draft['items'][i]['status'] = 'interrupted'
+                        draft['message'] = f"第 {row['id']} 题已停止，整卷已暂停。可单独重答，继续整卷会跳过此题。"
+                        self._commit(draft)
+                        break
+                    draft['items'][i].update(status=status, result=result)
                     if status == 'error':
                         draft['message'] = f"第 {row['id']} 题失败，已暂停。请检查后单独重答，继续整卷将跳过此题。"
                     self._commit(draft)
@@ -333,9 +359,14 @@ class PaperQueue:
         finally:
             with self.lock:
                 self.running = self.pausing = False
+                self._cancel = None
+                self._attempt = ''
                 self.live = ''
 
     def close(self):
-        self.stop.set()
+        with self.lock:
+            self.stop.set()
+            if self._cancel is not None:
+                self._cancel.set()
         if self.thread:
             self.thread.join(timeout=8)

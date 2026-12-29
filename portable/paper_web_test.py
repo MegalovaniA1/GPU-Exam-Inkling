@@ -100,6 +100,55 @@ class Web(unittest.TestCase):
         self.assertFalse(self.file.exists())
         self.assertFalse(self.requests)
 
+    def test_stop_interrupts_active_attempt_and_keeps_service_available(self):
+        command = '/api/paper/command'
+        state = '/api/paper/state'
+        initial = self.call(state)[1]
+        paper = dict(title='模拟',settings=initial['paper']['settings'],items=[
+            dict(id='1', q='first', kind='问答'),dict(id='2', q='second', kind='问答')])
+        self.assertEqual(self.call(command, dict(action='start',rev=initial['rev'],paper=paper,
+                                                  confirmed=True))[0],200)
+        self.assertTrue(self.enter.wait(5))
+        active = self.call(state)[1]
+        stop = dict(action='stop',current=active['paper']['uid'],attempt=active['attempt'])
+        self.assertEqual(self.call(command,stop,**{'X-Paper-Key':'wrong'})[0],403)
+        code, result = self.call(command,stop)
+        self.assertEqual(code,200)
+        self.assertTrue(result['stopping'] and result['pausing'])
+        self.release.set()
+        self.queue.thread.join(5)
+        done = self.call(state)[1]
+        self.assertFalse(done['running'] or done['stopping'] or done['attempt'])
+        self.assertEqual([r['status'] for r in done['paper']['items']],['interrupted','pending'])
+        self.assertNotIn('result',done['paper']['items'][0])
+        self.assertEqual(len(self.requests),1)
+        self.assertEqual(self.call(command,stop)[0],400)
+        self.assertFalse(self.runtime.lock.locked())
+        self.assertEqual(self.call('/api/ask',{})[1],{'ordinary':True})
+
+    def test_stop_while_waiting_does_not_release_another_request_lock(self):
+        ready = threading.Event()
+        validate = self.app.validate
+
+        def signal(req):
+            ready.set()
+            return validate(req)
+
+        self.app.validate = signal
+        state = self.queue.state()
+        paper = dict(title='模拟', settings=state['paper']['settings'],
+                     items=[dict(id='1', q='first', kind='问答')])
+        with self.runtime.lock:
+            self.queue.command(dict(action='start', rev=state['rev'], paper=paper, confirmed=True))
+            self.assertTrue(ready.wait(5))
+            active = self.queue.state()
+            self.queue.command(dict(action='stop', current=active['paper']['uid'], attempt=active['attempt']))
+            self.queue.thread.join(3)
+            self.assertFalse(self.queue.thread.is_alive())
+            self.assertTrue(self.runtime.lock.locked())
+        self.assertFalse(self.requests)
+        self.assertEqual(self.queue.state()['paper']['items'][0]['status'], 'interrupted')
+
     def test_verified_single_reader_and_no_key(self):
         s = self.call('/api/paper/state')[1]
         data = [{'q':'1 + 1 ?', 'options':['0','2'], 'answer':'NEVER', 'explanation':'NEVER'},

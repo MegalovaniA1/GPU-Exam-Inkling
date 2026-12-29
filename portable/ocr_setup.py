@@ -14,6 +14,8 @@ import zipfile
 
 MODEL_SHA = '6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884'
 MODEL = 'rapidocr/models/PP-OCRv6_rec_small.onnx'
+DET = 'rapidocr/models/PP-OCRv6_det_small.onnx'
+DET_SHA = '090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f'
 RAPID = 'rapidocr==3.10.1'
 MARK = '.exam-ocr.json'
 # Wheel SHA-256 values published by PyPI for native CPython 3.12/3.13.
@@ -61,6 +63,10 @@ if out.ndim!=3 or out.shape[0]!=1 or out.shape[2]!=18710 or not np.isfinite(out)
     raise RuntimeError('unexpected OCR output')
 if len(sess.get_modelmeta().custom_metadata_map['character'].split('\n'))+2!=out.shape[2]:
     raise RuntimeError('unexpected OCR dictionary')
+det=ort.InferenceSession(str(Path(sys.argv[2])),sess_options=opt,providers=['CPUExecutionProvider'])
+mask,=det.run(None,{det.get_inputs()[0].name:np.zeros((1,3,128,192),dtype=np.float32)})
+if mask.shape!=(1,1,128,192) or not np.isfinite(mask).all():
+    raise RuntimeError('unexpected detector output')
 """
 
 def _stamp():
@@ -102,19 +108,42 @@ def _run(work,args,task,timeout):
         raise RuntimeError(task+'失败，可在联网时重新运行安装脚本。')
 
 
-def _build(work,dst):
+def detector_ready(directory):
+    path=directory/'det.onnx'
+    try:
+        if not path.is_file() or path.is_symlink() or path.stat().st_size>12*1024*1024:
+            return False
+        with path.open('rb') as f:
+            return hashlib.file_digest(f,'sha256').hexdigest()==DET_SHA
+    except OSError:
+        return False
+
+
+def _build(work,dst,det_only=False):
     wheels=work/'wheels'
     wheels.mkdir()
     req=work/'requirements.txt'
     req.write_text(''.join(pkg+''.join(' --hash=sha256:'+h for h in hashes)+'\n'
-                           for pkg,hashes in WHEELS.items()),encoding='ascii')
+                           for pkg,hashes in WHEELS.items() if not det_only or pkg==RAPID),encoding='ascii')
     pip=['-m','pip','--isolated','--no-cache-dir','--disable-pip-version-check','--no-input']
     flags=['--only-binary=:all:','--no-deps']
     _run(work,[*pip,'download',*flags,'--retries','1','--timeout','20',
                '--index-url','https://pypi.org/simple','--require-hashes',
                '-r',str(req),'--dest',str(wheels)],'OCR 组件下载或校验',300)
     wheel=wheels/'rapidocr-3.10.1-py3-none-any.whl'
-    # Extract just the recognizer, avoiding runtime model downloads and detector packages.
+    # Both networks are in the original pinned wheel. Never import a downloader at inference time.
+    with zipfile.ZipFile(wheel) as z:
+        detector=z.read(DET)
+    if hashlib.sha256(detector).hexdigest()!=DET_SHA:
+        raise RuntimeError('拍照文字检测组件校验失败。')
+    if det_only:
+        stage=work/'det.onnx'
+        stage.write_bytes(detector)
+        _run(work,['-S','-c',_PROBE,str(dst),str(stage)],'拍照文字检测自检',40)
+        if os.path.lexists(dst/'det.onnx'):
+            raise RuntimeError('已存在其他检测文件，未覆盖。')
+        stage.rename(dst/'det.onnx')
+        return
     _run(work,[*pip,'install',*flags,'--no-index','--no-compile','--ignore-installed',
                '--target',str(dst),*(str(p) for p in wheels.glob('*.whl') if p!=wheel)],
          '独立 OCR 依赖安装',150)
@@ -125,7 +154,8 @@ def _build(work,dst):
         (dst/'rec.onnx').write_bytes(model)
         for src,filename in [('LICENSE','LICENSE.rapidocr'),('MODEL_LICENSES.md','MODEL_LICENSES.md')]:
             (dst/filename).write_bytes(z.read('rapidocr-3.10.1.dist-info/licenses/'+src))
-    _run(work,['-S','-c',_PROBE,str(dst)],'OCR 离线 CPU 识别自检',40)
+    (dst/'det.onnx').write_bytes(detector)
+    _run(work,['-S','-c',_PROBE,str(dst),str(dst/'det.onnx')],'OCR 离线 CPU 识别自检',40)
     (dst/MARK).write_text(json.dumps(_stamp()),encoding='utf8')
 
 
@@ -135,6 +165,13 @@ def prepare(home,offline=False):
     dst=home/'exam-ocr'
     try:
         if ready(home):
+            if not detector_ready(dst):
+                if not offline and not os.path.lexists(dst/'det.onnx'):
+                    print('正在补齐拍照文字检测组件，下载约 27 MB，保留原识别器。',flush=True)
+                    with tempfile.TemporaryDirectory(prefix='ocr-photo-',dir=home) as temp:
+                        _build(Path(temp),dst,det_only=True)
+                else:
+                    print('未启用拍照文字检测模型，保留原印刷识别与本地分行。',flush=True)
             return True
         if offline:
             return False
@@ -165,6 +202,9 @@ def prepare(home,offline=False):
                 old.rename(work/'previous')
         return True
     except (OSError,ValueError,KeyError,RuntimeError,subprocess.SubprocessError,zipfile.BadZipFile) as exc:
+        if ready(home):
+            print(f'未补齐拍照文字检测，保留原印刷识别与本地分行。{exc}',flush=True)
+            return True
         print(f'可选文字识别组件未启用，保留系统 OCR。{exc}',flush=True)
         return False
 
@@ -176,4 +216,6 @@ if __name__=='__main__':
     args=parser.parse_args()
     ok=prepare(args.home,args.offline)
     print('独立 OCR 组件已就绪。' if ok else '使用系统 OCR。')
+    if ok:
+        print('拍照文字检测器已就绪。' if detector_ready(args.home/'exam-ocr') else '拍照文字检测器未就绪。')
     raise SystemExit(0 if ok else 1)

@@ -1,12 +1,48 @@
 // One click, one request. An unusual Content-Type never triggers a second answer.
 async function askInk(request,signal){
+ const headers={'Content-Type':'application/json','Accept':'application/x-ndjson, application/json',
+                'X-Inkling-Page':'__INK_PAGE_KEY__'};
+ const go=$('askBtn'), stop=$('stopBtn');
+ let cancel;
+ if(globalThis.crypto?.getRandomValues){
+  const bytes=globalThis.crypto.getRandomValues(new Uint8Array(16));
+  headers['X-Inkling-Attempt']=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ }
+ function interrupt(){
+  restore();
+  if(headers['X-Inkling-Attempt']){
+   // Separate from the aborted fetch. A delayed stop can target only this attempt.
+   fetch('/api/ask/stop',{method:'POST',headers,mode:'same-origin',redirect:'error',
+    cache:'no-store',keepalive:true,referrer:location.origin+'/',referrerPolicy:'same-origin'}).catch(()=>{});
+  }
+ }
+ function restore(){
+  if(cancel?.isConnected){cancel.remove();go.hidden=false}
+ }
+ if(go?.parentNode && stop){
+  stop.textContent='停止本题';
+  cancel=document.createElement('button');
+  cancel.id='stopCurrentAnswer';cancel.type='button';cancel.className='btn';
+  cancel.textContent='停止本题';cancel.title='立即中断当前推理或复核，保留题目和代码';
+  cancel.style.cssText='color:#963e21;border-color:#dbab9b;background:#fff6f1;min-height:43px;padding:9px 17px;border-radius:9px';
+  cancel.onclick=()=>stop.click();
+  go.after(cancel);go.hidden=true;
+ }
+ signal.addEventListener('abort',interrupt,{once:true});
+ try{
+  return await readInkResponse(request,signal,headers);
+ }finally{
+  signal.removeEventListener('abort',interrupt);
+  restore();
+ }
+}
+async function readInkResponse(request,signal,headers){
  const stream=typeof ReadableStream==='function' && typeof TextDecoder==='function'
               && typeof ReadableStream.prototype.getReader==='function';
  const response=await fetch('/api/ask',{
   method:'POST',cache:'no-store',signal,mode:'same-origin',redirect:'error',
   referrer:location.origin+'/',referrerPolicy:'same-origin',
-  headers:{'Content-Type':'application/json','Accept':'application/x-ndjson, application/json',
-           'X-Inkling-Page':'__INK_PAGE_KEY__'},
+  headers,
   body:JSON.stringify({...request,stream})
  }).catch(e=>{
   if(signal.aborted)throw e;

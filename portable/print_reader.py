@@ -7,7 +7,7 @@ import re
 import sys
 
 def load(directory):
-    global np, cv, reader, symbols
+    global np, cv, reader, symbols, detector, options
     sys.path.insert(0, str(directory))
     import numpy as np
     import cv2 as cv
@@ -19,6 +19,12 @@ def load(directory):
     settings.inter_op_num_threads = 1
     settings.enable_cpu_mem_arena = False
     settings.enable_mem_pattern = False
+    options=settings
+    # The worker starts under -I -S, so only add the sibling directory
+    # containing the verified component loader, never a downloaded package.
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    import ocr_setup
+    detector=directory/'det.onnx' if ocr_setup.detector_ready(directory) else None
     reader = ort.InferenceSession(str(directory / 'rec.onnx'), settings, providers=['CPUExecutionProvider'])
     symbols = [''] + reader.get_modelmeta().custom_metadata_map['character'].split('\n') + [' ']
     if len(symbols) != reader.get_outputs()[0].shape[-1]:
@@ -103,16 +109,227 @@ def recognise(data):
         out.append([text,score,x,a,y,b])
     return out
 
+# The ordinary digital-paper pass above is intentionally separate. Photos may
+# have a dark surround, several text colours and different baselines per row.
+def document(im):
+    h,w=im.shape[:2]
+    scale=min(1.,900/max(h,w))
+    thumb=cv.resize(im,None,fx=scale,fy=scale,interpolation=cv.INTER_AREA)
+    g=cv.cvtColor(thumb,cv.COLOR_BGR2GRAY)
+    lo,hi=np.percentile(g,[4,96])
+    if hi-lo<32:
+        return im,False
+    h0,w0=g.shape
+    gray=cv.GaussianBlur(g,(7,7),0)
+    for cutoff in (lo+.22*(hi-lo),lo+.44*(hi-lo)):
+        mask=cv.threshold(gray,cutoff,255,cv.THRESH_BINARY)[1]
+        size=max(3,round(min(h0,w0)*.012)|1)
+        mask=cv.morphologyEx(mask,cv.MORPH_CLOSE,np.ones((size,size),np.uint8))
+        boxes=cv.findContours(mask,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE)[0]
+        if not boxes:
+            continue
+        c=max(boxes,key=cv.contourArea)
+        if not .27< cv.contourArea(c)/g.size <.975:
+            continue
+        poly=cv.approxPolyDP(c,.017*cv.arcLength(c,True),True)
+        if len(poly)!=4 or not cv.isContourConvex(poly):
+            continue
+        p=poly.reshape(4,2).astype(np.float32)/scale
+        p=p[np.argsort(p[:,1])]
+        tl,tr=sorted(p[:2],key=lambda a:a[0])
+        bl,br=sorted(p[2:],key=lambda a:a[0])
+        norm=np.linalg.norm
+        sides=[norm(tr-tl),norm(br-bl),norm(bl-tl),norm(br-tr)]
+        if min(sides)<45 or min(sides[:2])<.56*max(sides[:2]) or min(sides[2:])<.56*max(sides[2:]):
+            continue
+        u,v=round(max(sides[:2])),round(max(sides[2:]))
+        if u*v>6200000 or u>3200 or v>3200:
+            continue
+        trans=cv.getPerspectiveTransform(np.float32([tl,tr,bl,br]),np.float32([[0,0],[u-1,0],[0,v-1],[u-1,v-1]]))
+        return cv.warpPerspective(im,trans,(u,v),flags=cv.INTER_CUBIC),True
+    return im,False
+
+
+def locate(im):
+    global detector
+    if detector is None:
+        return []
+    if isinstance(detector, Path):
+        import onnxruntime as ort
+        detector=ort.InferenceSession(str(detector),sess_options=options,providers=['CPUExecutionProvider'])
+    h,w=im.shape[:2]
+    scale=min(2.0,960/max(h,w))
+    u,v=[max(32,round(side*scale/32)*32) for side in (w,h)]
+    a=cv.resize(im,(u,v),interpolation=cv.INTER_CUBIC if scale>1 else cv.INTER_AREA)
+    a=cv.addWeighted(a,2.4,cv.GaussianBlur(a,(0,0),3.2),-1.4,0)
+    tensor=(a.astype(np.float32)/127.5-1).transpose(2,0,1)[None]
+    mask=detector.run(None,{detector.get_inputs()[0].name:tensor})[0][0,0]
+    rows=[]
+    for contour in cv.findContours((mask>.25).astype(np.uint8),cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE)[0]:
+        if cv.contourArea(contour)<25:
+            continue
+        (x,y),(dx,dy),angle=cv.minAreaRect(contour)
+        if dx<dy:
+            dx,dy,angle=dy,dx,angle-90
+        angle=(angle+90)%180-90
+        if dy<2.5 or dx<7 or abs(angle)>28:
+            continue
+        # DB predicts a shrunken core. Expand before recognition, preserving
+        # small option markers at the left and punctuation at the right.
+        rows.append((x*w/u,y*h/v,dx*w/u,dy*h/v,angle))
+    if not 1<=len(rows)<=145:
+        return []
+    # Merge fragments only if collinear and near each other. Do not reorder
+    # separate choice columns by the height of the extracted text.
+    groups=[]
+    for x,y,dx,dy,angle in sorted(rows,key=lambda a:a[0]-a[2]/2):
+        for i,(a,b,width,height,slope) in enumerate(groups):
+            sl=slope if width>=dx else angle
+            gap=x-a-(width+dx)/2
+            if not (-dy<=gap<=4.5*max(dy,height) and
+                    abs(y-b-(x-a)*np.tan(np.deg2rad(sl)))<.95*max(dy,height)):
+                continue
+            left=a-width/2
+            right=max(a+width/2,x+dx/2)
+            center=(left+right)/2
+            top=(b+(center-a)*np.tan(np.deg2rad(sl))) if width>=dx else y+(center-x)*np.tan(np.deg2rad(sl))
+            groups[i]=(center,top,right-left,max(height,dy),sl)
+            break
+        else:
+            groups.append((x,y,dx,dy,angle))
+    return sorted(groups,key=lambda a:a[1]-a[0]*np.tan(np.deg2rad(a[4])))
+
+
+def local_rows(gray):
+    # Offline fallback for computers that have only the older recognizer.
+    h,w=gray.shape
+    scale=min(3.,1200/max(w,h))
+    a=cv.resize(gray,None,fx=scale,fy=scale,interpolation=cv.INTER_CUBIC)
+    s=cv.GaussianBlur(a,(0,0),1.1)
+    black=cv.morphologyEx(s,cv.MORPH_BLACKHAT,cv.getStructuringElement(cv.MORPH_ELLIPSE,(15,15)))
+    mask=cv.threshold(black,0,1,cv.THRESH_BINARY+cv.THRESH_OTSU)[1]
+    mask[:4]=mask[-4:]=0
+    mask[:,:5]=mask[:,-5:]=0
+    n,labels,stats,_=cv.connectedComponentsWithStats(mask,8)
+    if n>18000:
+        return []
+    areas=stats[:,cv.CC_STAT_AREA]
+    keep=(areas>=10)&(areas<mask.size*.025)&(stats[:,2]<mask.shape[1]*.88)
+    keep[0]=False
+    mask=keep[labels]
+    counts=mask.sum(axis=1)
+    ys=np.flatnonzero(counts>=max(5,mask.shape[1]*.009))
+    rows=[]
+    for band in np.split(ys,np.flatnonzero(np.diff(ys)>4)+1):
+        if len(band)<6 or len(band)>min(160,mask.shape[0]*.42):
+            continue
+        a,b=int(band[0]),int(band[-1])+1
+        xs=np.flatnonzero(mask[a:b].sum(axis=0)>2)
+        if len(xs)<10:
+            continue
+        l,r=int(xs[0]),int(xs[-1])
+        rows.append(((l+r)/2/scale,(a+b)/2/scale,(r-l)/scale,(b-a)/1.65/scale,0.))
+    return rows
+
+
+def line_pixels(gray,box):
+    x,y,w,h,angle=box
+    # Rectify each baseline on its own. Keep continuous greyscale strokes.
+    width,height=round(w+2.5*h),round(2.32*h)
+    if width<8 or height<6 or width>4000 or height>500:
+        return None
+    m=cv.getRotationMatrix2D((x,y),angle,1.)
+    m[:,2]+=[width/2-x,height/2-y]
+    return cv.warpAffine(gray,m,(width,height),flags=cv.INTER_CUBIC,borderMode=cv.BORDER_REPLICATE)
+
+
+def read_photo(data):
+    import time
+    started=time.monotonic()
+    im=cv.imdecode(np.frombuffer(data,np.uint8),cv.IMREAD_COLOR)
+    if im is None or im.shape[0]*im.shape[1]>6200000:
+        return []
+    im,rectified=document(im)
+    gray=cv.cvtColor(im,cv.COLOR_BGR2GRAY)
+    if np.median(gray)<90 and np.percentile(gray,95)<185:
+        gray=255-gray
+        im=255-im
+    try:
+        boxes=locate(im)
+    except Exception:
+        boxes=[]
+    detected=bool(boxes)
+    if len(boxes)<2:
+        boxes=local_rows(gray)
+        detected=False
+    if not 2<=len(boxes)<=55:
+        return []
+    # Very faint option letters can fall outside the detected word group.
+    # When most rows share a margin, re-read a wider crop including the
+    # actual pixels there. Never infer a letter from the neighbouring rows.
+    margin=float(np.median([x-w/2 for x,y,w,h,t in boxes]))
+    aligned=sum(abs(x-w/2-margin)<1.5*h for x,y,w,h,t in boxes)>=.65*len(boxes)
+    # Bound CPU time. A partial page is never returned as a complete scan.
+    primary=[]
+    for box in boxes:
+        if time.monotonic()-started>13:
+            return []
+        roi=line_pixels(gray,box)
+        if roi is None:
+            continue
+        text,conf=infer(roi)
+        primary.append((box,roi,text,conf))
+    # Preserve dedicated English/code handling. The extra pass is for Chinese
+    # photographs, not a replacement for the existing code recognizer.
+    if sum(len(re.findall(r'[\u3400-\u9fff]',t)) for _,_,t,_ in primary)<4:
+        return []
+    result=[]
+    for box,roi,text,conf in primary:
+        x,y,w,h,angle=box
+        choices=[(text,conf)]
+        marker=r'^[（(【\[]?[A-HＡ-Ｈ][)）.、\]】]'
+        if conf<.953 and time.monotonic()-started<11:
+            smooth=cv.GaussianBlur(roi,(0,0),max(.7,h*.19))
+            sharp=cv.addWeighted(roi,2.4,smooth,-1.4,0)
+            choices.append(infer(sharp))
+            if conf<.91 or np.mean(roi)<118:
+                bg=cv.dilate(smooth,np.ones((max(3,int(h)),max(3,int(1.6*h))),np.uint8))
+                light=cv.divide(roi,bg,scale=230)
+                choices.append(infer(cv.resize(light,None,fx=1.13,fy=1)))
+        gap=x-w/2-margin
+        extra=gap if aligned and 1.1*h<gap<5*h else 0
+        if (extra or conf<.91 or (aligned and not re.match(marker,text) and
+                (roi.mean()<140 or text.startswith('(')))) and time.monotonic()-started<10:
+            for channel,scale in [(gray,.9),(gray,1.15),(im[:,:,1],1.2)]:
+                wide=line_pixels(channel,(x-.5*extra,y,w+extra+.4*h,h*scale,angle))
+                if wide is not None:
+                    if scale==1.2:
+                        wide=cv.addWeighted(wide,2.4,cv.GaussianBlur(wide,(0,0),max(.7,h*.22)),-1.4,0)
+                    choices.append(infer(wide))
+        limit=max(len(t.replace(' ','')) for t,_ in choices)
+        def rank(item):
+            line,score=item
+            opt=re.match(marker,line)
+            penalty=max(0,.85-len(line.replace(' ',''))/max(1,limit))
+            return score+.075*bool(opt)-penalty*.34
+        text,conf=max(choices,key=rank)
+        if len({v.replace(' ','') for v,c in choices if c>=conf-.04})>1:
+            conf=min(conf,.91)
+        result.append([text,conf,round(x-w/2),round(y-h),round(x+w/2),round(y+h)])
+    return dict(rows=result,rectified=rectified,detected=detected)
+
+
 if __name__=='__main__':
     load(Path(sys.argv[1]))
     while True:
         header=sys.stdin.buffer.readline(32)
         if not header:break
-        length=int(header)
+        photo=header.startswith(b'P')
+        length=int(header[1:] if photo else header)
         if not 0<length<=6*1024*1024:break
         body=sys.stdin.buffer.read(length)
         try:
-            result=recognise(body)
+            result=read_photo(body) if photo else recognise(body)
         except Exception:
             result=[]
         sys.stdout.buffer.write(json.dumps(result,ensure_ascii=True).encode('ascii')+b'\n')

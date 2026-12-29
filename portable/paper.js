@@ -7,6 +7,7 @@
   const tips = {4096:'节省显存，适合普通选择题。',8192:'给长代码、共用题干留出更多空间，显存需求更高。',
     resident:'保留模型便于快速作答，每题仍独立处理。', lean:'空闲时释放资源，下一题可能需要重新加载。'};
   let paper, rev, index = 0, running = false, pausing = false, live = '', dirty = false;
+  let attempt = '', stopping = false, pollTimer;
   let busy = false, controller, epoch = 0, changing = false, timer, disconnected = false;
   let library = [], saveTimer, saving, edits = 0, unreadable = 0;
   const pending = q => q.selected && q.status === 'pending';
@@ -67,9 +68,12 @@
     $('library').disabled = hold || !library.length;
     $('damaged').disabled = busy;
     for (const box of $('numbers').querySelectorAll('input')) box.disabled = hold;
-    $('pause').hidden = !running;
+    $('pause').hidden = !running || stopping;
     $('pause').disabled = pausing || busy;
     $('pause').textContent = pausing ? '正在等待本题结束…' : '本题结束后暂停';
+    $('stopQuestion').hidden = !running;
+    $('stopQuestion').disabled = !attempt || busy || stopping;
+    $('stopQuestion').textContent = stopping ? '正在停止…' : '停止本题';
     $('start').hidden = running || (!!paper?.items.length && paper.items.every(answered));
     if (!current()) return;
     const n = paper.items.length;
@@ -181,6 +185,7 @@
     const rows = paper.items;
     const count = rows.filter(answered).length, queue = rows.filter(pending).length;
     const active = rows.find(q=>q.status === 'active');
+    $('stopQuestion').title = active ? '停止正在作答的第 '+active.id+' 题并暂停整卷，保留历史回答' : '等待题目开始';
     const seconds = rows.reduce((sum,q)=>sum+(q.result?.seconds || 0),0);
     $('selection').textContent='已选 '+rows.filter(q=>q.selected).length+' 题';
     $('progress').textContent = '已答 ' + count + ' / ' + rows.length;
@@ -210,7 +215,7 @@
     $('answerDetails').hidden=!r;
     const hints = hintsFor(q);
     if (r?.warning) hints.push(r.warning);
-    if (q.status === 'interrupted') hints.push('上次中断，请核对后单独重答。');
+    if (q.status === 'interrupted') hints.push('本题已中断。可先编辑题面，再点「重答本题」。');
     if (q.q.length > 11950) hints.push('题目过长，请精简后再提交。');
     if (!q.q.trim()) hints.push('请在下方补充题干和选项。');
     say('qwarn',hints.join('\n'));
@@ -300,6 +305,8 @@
     rev = s.rev;
     running = s.running;
     pausing = s.pausing;
+    attempt = s.attempt;
+    stopping = s.stopping;
     live = s.live;
     if (s.paper) {
       if(requestImport) {
@@ -337,7 +344,10 @@
       accept(s);
     } catch(e) {
       if (epoch === before) { disconnected = true; problem(e); }
-    } finally { setTimeout(poll,running ? 1000 : 4000); }
+    } finally {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(poll,running ? 1000 : 4000);
+    }
   }
   function payload() {
     return {title:paper.title,settings:paper.settings,warnings:paper.warnings,
@@ -388,6 +398,12 @@
     if(location.search) history.replaceState(null,'','/paper');
     closeMore();
     accept(s);
+    // The worker takes the queue lock after the start acknowledgement. Fetch
+    // the active attempt immediately instead of waiting for the idle poll.
+    if (running && (!attempt || stopping)) {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(poll,100);
+    }
   }
 
   function importFile(file) {
@@ -511,6 +527,10 @@
   $('save').onclick = () => perform(async()=>{closeMore();note('进度已保存。');});
   $('start').onclick = () => confirmRun(false);
   $('pause').onclick = () => perform(()=>command('pause'));
+  $('stopQuestion').onclick = () => {
+    const target = attempt;
+    if (target && !stopping) perform(()=>command('stop',{attempt:target}));
+  };
   $('retry').onclick = () => confirmRun(true);
   $('clear').onclick = $('damaged').onclick = () => {
     if (!confirm(paper.damaged?'确认已另存损坏文件并清空指针？':'删除《'+paper.title+'》及其作答记录？其他试卷会保留。此操作无法撤销。')) return;

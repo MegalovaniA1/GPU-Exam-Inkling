@@ -263,6 +263,72 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.finish()[0]['result']['answer'], 'AB')
         self.assertEqual(len(self.calls), 3)
 
+    def test_stop_while_pausing_discards_late_result_and_preserves_history(self):
+        self.send('retry', index=0, paper=paper())
+        first = self.finish()[0]
+        self.send('retry', index=1)
+        previous = self.finish()[1]['result']
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        events, cancels = [], []
+
+        def late(req, event, stop):
+            events.append(event)
+            cancels.append(stop)
+            event('status', '复核选项')
+            entered.set()
+            release.wait(5)
+            return output('B')
+
+        self.queue.ask = late
+        self.send('retry', index=1)
+        self.assertTrue(entered.wait(5))
+        active = self.queue.state()
+        uid, attempt = active['paper']['uid'], active['attempt']
+        self.assertTrue(attempt)
+        self.assertFalse(active['stopping'])
+        self.send('mark', key=active['paper']['items'][1]['key'], flag=True)
+        self.assertTrue(self.send('pause')['pausing'])
+        self.assertFalse(cancels[0].is_set())
+        for invalid in [dict(current=uid), dict(current='another', attempt=attempt),
+                        dict(current=uid, attempt='stale')]:
+            with self.assertRaises(ValueError):
+                self.send('stop', **invalid)
+        self.assertFalse(cancels[0].is_set())
+        stopped = self.queue.command(dict(action='stop', rev=active['rev'], current=uid, attempt=attempt))
+        self.assertTrue(stopped['running'] and stopped['stopping'] and cancels[0].is_set())
+        events[0]('status', 'late event')
+        self.assertNotIn('late event', self.queue.state()['live'])
+        with self.assertRaises(ValueError):
+            self.send('retry', index=1)
+        release.set()
+        rows = self.finish()
+        self.assertEqual(rows[0], first)
+        self.assertEqual([r['status'] for r in rows], ['done', 'interrupted', 'pending'])
+        self.assertNotIn('result', rows[1])
+        self.assertTrue(rows[1]['flag'] and rows[1]['selected'])
+        self.assertEqual(rows[1]['history'][0]['result'], previous)
+        self.load()
+        self.assertEqual(self.queue.state()['paper']['items'], rows)
+        self.send('start')
+        self.assertEqual([r['status'] for r in self.finish()], ['done', 'interrupted', 'done'])
+        # A delayed stop from the first attempt cannot cancel a retry of the same row.
+        self.queue.ask = late
+        entered.clear()
+        release.clear()
+        self.addCleanup(release.set)
+        self.send('retry', index=1)
+        self.assertTrue(entered.wait(5))
+        with self.assertRaises(ValueError):
+            self.send('stop', current=uid, attempt=attempt)
+        self.assertFalse(cancels[1].is_set())
+        events[0]('status', 'late event')
+        self.assertEqual(self.queue.state()['live'], '复核选项')
+        release.set()
+        final = self.finish()[1]
+        self.assertEqual(final['result']['answer'], 'B')
+        self.assertEqual(final['history'], rows[1]['history'])
+
     def test_uncertain_inflight_on_restart_requires_manual_retry(self):
         saved = self.send('save', paper=paper())['paper']
         saved['items'][0]['status'] = 'active'

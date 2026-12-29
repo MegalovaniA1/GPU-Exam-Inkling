@@ -1,4 +1,4 @@
-"""Offline 512 MiB / one-click upgrade for the four Windows and macOS releases."""
+"""Cumulative offline update for the five previous Windows and macOS releases."""
 import argparse
 import base64
 import hashlib
@@ -10,7 +10,8 @@ import sys
 import tempfile
 
 PAYLOAD = Path(__file__).resolve().parent / 'payload'
-BACKUP = '.gpu-before-512-v1.json'
+BACKUP = '.gpu-before-ocr-stop-v3.json'
+PREVIOUS_BACKUP = '.gpu-before-512-v1.json'
 ADAPTER = 'portable/runtime_adapter.py'
 TESTS = 'portable/runtime_tests.py'
 STAMP = '.course-install.json'
@@ -59,6 +60,30 @@ BASE = {
     'install.command': '9dd5266a3efaa2fadb77125f9133cd56fe72357ab85abfde221954021d147454',
     'portable/deploy.py': '92f36719d400c3412d5ec9b28dba7148e93a0568679fecd1542ee388e5970a4c',
 }
+
+# Published source hashes from the previous releases. None denotes a new file.
+# The names below are also the entire allowlist for portable/ file replacements.
+COMMON_UPDATES = {
+    'answer_stream.js': 'ea14c0137c7a5d82475416464a1e64434e3b657be665a4658f2c77424e010673',
+    'answer_stream.py': 'f87aaa30748a3c1f5b30f08f9c20068b121ea679f859d412f73f52f8f0686f8d',
+    'answer_stream_test.py': '4e4b14296d14406f78ce8b41ca923ee978bdd8e6463b9e7b9f58b455255720cc',
+    'photo_capture.js': None,
+}
+PAPER_UPDATES = {
+    'ocr_setup_test.py': 'e052cee35a7d1d4e6773ff430a442d72f84836007548fa0748d91756def13f77',
+    'ocr_setup.py': '515e38461927406f133f771669c1116b41583aca9d5b9b289a5334282367e768',
+    'paper.html': '5f7c683696af0b5088b2e93880c11e0a6aeefc28eb018b3783a8c3e50f3243d8',
+    'paper.js': '6e195848ef1415cfeb71fe0658e2c206064808fb452d4accc09c79cf3307a6e2',
+    'paper_queue.py': '76d1d650a09a9def4794137bf99c0c8bb70e6795cebace2e3bc006b8343f6cb4',
+    'paper_queue_test.py': '40df56df5a69ce68756c5d86ffc986fdb2c2de97744cfa3d66cd00270b8518a4',
+    'paper_web.py': '61b50fe77f261e8f85a7e949bede5ad44ae6eacf3ed11c81755970aa7ab37e19',
+    'paper_web_test.py': '2d193666ce0d9eb09bf041b658a793cebe41e6c07a542aa1bc608b0c421f19d6',
+    'print_reader.py': 'a2213a5330cd5cd3b27cbf8f3a5941dee4913a2c3882fc8712a76fccee82e68b',
+    'printed_exam.py': '191fc0332ab2ebba5e436171b4673fbde23a849e87e2117ce919ac35675ff3b3',
+    'printed_exam_test.py': 'dd5395ee906f3c1be93e297853d7e8616b37521199a96ede5e1d342fa626a9e9',
+    'print_pass.js': 'e750061dd029c226fc60b5e8012ca2cdc058922765c90b3e5cd218a4334aee71',
+}
+UPDATE_INDEX = 'portable-sha256.json'
 
 
 def sha(data):
@@ -142,9 +167,11 @@ def convert_stamp(data, source, dest):
 
 
 def original_files(backup, snapshot, runtime):
-    if not backup:
+    if backup is None:
         return snapshot.copy()
     doc = json.loads(backup)
+    if not isinstance(doc, dict) or not isinstance(doc.get('files'), dict):
+        raise ValueError('原文件备份异常。')
     if doc['runtime'] != str(runtime):
         raise ValueError('已有备份对应其他运行目录，请核对 --root。')
     originals = {k: base64.b64decode(v, validate=True) if v is not None else None
@@ -154,10 +181,34 @@ def original_files(backup, snapshot, runtime):
     return originals
 
 
+def portable_updates(original, updates):
+    # The published ZIP hash covers this index. Check each extracted file as
+    # well, so an incomplete extraction or stale payload cannot be installed.
+    index = json.loads(read(PAYLOAD/UPDATE_INDEX) or b'{}')
+    if not isinstance(index, dict) or set(index) != (set(COMMON_UPDATES) | set(PAPER_UPDATES)):
+        raise ValueError('补丁程序清单不完整，请重新解压本次补丁。')
+    result = {}
+    for name, previous in updates.items():
+        item = index[name]
+        key = 'portable/' + name
+        data = checked(read(PAYLOAD/key), item['sha256'], key)
+        if len(data) != item['size'] or sha(data) != item['sha256']:
+            raise ValueError(f'补丁内容校验失败：{key}')
+        old = original[key]
+        actual = None if old is None else sha(old.replace(b'\r\n', b'\n'))
+        if actual not in (previous, item['sha256']):
+            raise ValueError(f'文件缺失、已修改或版本不符：{key}')
+        result[key] = (key, item['sha256'])
+    return result
+
+
 def upgrade(folder, runtime, action):
     for name, expected in BASE.items():
         checked(read(folder/name), expected, name)
+    paper = (folder/'portable/paper_web.py').is_file()
+    updates = COMMON_UPDATES | PAPER_UPDATES if paper else COMMON_UPDATES
     paths = {name: folder/name for name in ('install.py', ADAPTER, TESTS, *LAUNCHERS)}
+    paths.update({'portable/'+name: folder/'portable'/name for name in updates})
     snapshot = {k: read(p) for k, p in paths.items()}
     backup = folder/BACKUP
     saved = read(backup)
@@ -167,9 +218,9 @@ def upgrade(folder, runtime, action):
         raise ValueError('无法识别 install.py，请核对原包目录，不要强行覆盖。')
     label, source, target = ENTRIES[entry]
     if entry == PAPER and sha(original[ADAPTER] or b'') == CURRENT:
-        label, source = 'v2026.12.30.2', CURRENT
-    if target == PAPER and not (folder/'portable/paper_web.py').is_file():
-        raise ValueError('缺少整卷组件，请检查原包是否完整。')
+        label, source = '已含 512 MiB 预留的整卷版', CURRENT
+    if (target == PAPER) != paper:
+        raise ValueError('整卷组件与程序不匹配，请检查原包是否完整。')
     if sha(original[ADAPTER] or b'') != source:
         raise ValueError('原运行适配器已更改，未覆盖。')
     checked(original[TESTS], TEST_HASH[source], TESTS)
@@ -179,6 +230,7 @@ def upgrade(folder, runtime, action):
     payload = {'install.py': ('single.py' if target == SINGLE else 'paper.py', target),
                ADAPTER: ('runtime_adapter.py', CURRENT), TESTS: ('runtime_tests.py', TEST_HASH[CURRENT])}
     payload.update({name: (name, digest) for name, digest in LAUNCHERS.items()})
+    payload.update(portable_updates(original, updates))
     new = {}
     for key, (filename, expected) in payload.items():
         data = checked(read(PAYLOAD/filename), expected, filename)
@@ -190,6 +242,10 @@ def upgrade(folder, runtime, action):
     if sha(new[ADAPTER]) != CURRENT:
         raise ValueError('运行适配器换行格式异常。')
     installed = os.path.lexists(runtime)
+    if not installed and (folder/PREVIOUS_BACKUP).is_file():
+        prior = json.loads(read(folder/PREVIOUS_BACKUP))
+        if prior['runtime'] != str(runtime):
+            raise ValueError('旧版备份指向其他运行目录，请核对原来的 --root。')
     if installed:
         if runtime.resolve() != runtime or not runtime.is_dir() or runtime.is_symlink() or runtime.is_junction():
             raise ValueError('运行目录必须是普通目录。')
@@ -213,8 +269,13 @@ def upgrade(folder, runtime, action):
         if snapshot[k] not in (original[k], new[k]) or (not saved and snapshot[k] != original[k]):
             raise ValueError(f'存在本地改动，未覆盖：{paths[k]}')
     ready = snapshot == new
+    features = 'v2026.12.30.3 拍照更新、停止本题、512 MiB 预留和一键启动'
+    if action != 'rollback' and not paper:
+        print('原版仅支持单题，保留系统 OCR，不新增整卷和独立印刷识别组件。')
+    elif action != 'rollback':
+        print('整卷版请按 PATCH.md 单独检查并补齐印刷 OCR 检测器，主模型无需重下。')
     if action == 'check':
-        print('ALREADY_INSTALLED  已有 512 MiB 预留和一键启动。' if ready else 'COMPATIBLE  可升级，未修改程序。')
+        print('ALREADY_INSTALLED  已有'+features+'。' if ready else 'COMPATIBLE  可升级，未修改程序。')
         return
     if action == 'rollback':
         if not saved:
@@ -232,7 +293,7 @@ def upgrade(folder, runtime, action):
             raise ValueError(f'文件在更新过程中发生变化，停止写入：{path}')
         if snapshot[k] != desired[k]:
             if desired[k] is None:
-                if k not in LAUNCHERS:
+                if k not in LAUNCHERS and k not in {'portable/'+n for n,h in updates.items() if h is None}:
                     raise ValueError('不能移除必需组件。')
                 path.unlink()
             else:
@@ -245,7 +306,7 @@ def upgrade(folder, runtime, action):
         if os.name != 'nt':
             mac = folder/'一键启动-Mac.command'
             mac.chmod((mac.stat().st_mode & 0o777) | 0o100)
-        print('ALREADY_INSTALLED' if ready else 'INSTALLED', ' 主模型预留 512 MiB，尚未启动模型。')
+        print('ALREADY_INSTALLED' if ready else 'INSTALLED', features+'已校验，尚未启动模型。')
 
 
 def main():
