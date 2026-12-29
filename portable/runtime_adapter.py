@@ -12,6 +12,24 @@ import types
 
 MIB = 1024 * 1024
 RSS_LIMIT = 13 * 1024
+# MiB. This is free physical memory, not installed RAM or private commit.
+RAM_TARGET = 2048
+RAM_FLOOR = 1536
+VECTOR_MIB = 1280
+GPU_LIMIT = 6144
+DISPLAY_FLOOR = 192
+
+
+def _model_cost(ctx, cpu_layers=None):
+    """Full cold working set, rounded up from the fixed GGUF's local traces."""
+    if ctx not in (4096, 8192):
+        raise ValueError('只支持 4K 与 8K。')
+    if cpu_layers is None:
+        # CPU mmap and unified memory must budget for the whole model.
+        return 12160 if ctx == 4096 else 12288
+    if not 18 <= cpu_layers <= 22:
+        raise ValueError('不支持的专家层分配。')
+    return 8960 + 448 * (cpu_layers - 18) + (128 if ctx == 8192 else 0)
 
 
 def _mac_free(output):
@@ -77,11 +95,11 @@ class HostMeter:
         self.snap()
         return self
 
-    def snap(self):
+    def snap(self, fresh=False):
         with self.lock:
             now = time.monotonic()
             d = self.data
-            if not self.closed and (self.last is None or now - self.last >= 0.35):
+            if not self.closed and (fresh or self.last is None or now - self.last >= 0.35):
                 self.last = now
                 try:
                     d.update(_sample())
@@ -162,22 +180,81 @@ def _host_args(server, model, port, ctx, device):
             '--no-context-shift', '--no-ui']
 
 
-def _check_host(d, budget, ctx=None):
-    if d.get('last_error') or not d.get('samples'):
-        raise budget('无法测量工作集，已停止加载模型。可继续查资料。')
-    if d['rss_mib'] > RSS_LIMIT or d['available_mib'] < 256:
-        raise budget('工作集超过 13 GiB 或可用内存过低，请释放内存后重试。')
+def _check_host(d, budget, ctx=None, cpu_layers=None):
+    """A running model already consumes RAM. Charge its load cost only once."""
+    if d.get('last_error') or not d.get('samples') or d.get('available_mib') is None:
+        raise budget('无法读取可用内存，已停止本次推理。请稍后重试。')
+    if d['rss_mib'] > RSS_LIMIT:
+        raise budget('答题进程工作集超过 13 GiB，已停止本次推理。')
+    free = d['available_mib']
+    cost = _model_cost(ctx, cpu_layers) if ctx is not None else 0
+    if free < cost + RAM_FLOOR:
+        stage = f'加载 {ctx // 1024}K 前' if ctx else '运行中'
+        raise budget(f'{stage}可用内存 {int(free)} MiB，至少需要 {cost + RAM_FLOOR} MiB'
+                     '（含系统预留 1.5 GiB）。请关闭占内存的程序后重试。')
     if ctx is not None:
-        reserve = 11264 if ctx == 4096 else 11776
-        if d['available_mib'] < reserve:
-            raise budget(f'加载 {ctx // 1024}K 前可用内存不足 {reserve / 1024:g} GiB，请先关闭其他程序。')
-        if d['commit_free_mib'] is not None and d['commit_free_mib'] < 2100:
-            raise budget('Windows 可提交内存不足，请检查分页文件。')
+        # Windows CUDA uses --load-mode none, CPU uses file-backed mmap.
+        required = 14336 if cpu_layers is not None else 2100
+        commit = d['commit_free_mib']
+        if commit is not None and commit < required:
+            raise budget(f'Windows 剩余提交额度 {int(commit)} MiB，需要 {required} MiB。'
+                         '请关闭大程序并检查分页文件设置。')
+    return free - cost
+
+
+def _check_gpu(d, budget):
+    free = d.get('gpu_free_mib')
+    if free is None or d.get('gpu_mib') is None:
+        raise budget('无法读取专用显存，已停止本次推理。')
+    if d['gpu_mib'] > GPU_LIMIT or free < DISPLAY_FLOOR:
+        raise budget(f'专用显存已用 {d["gpu_mib"]:.0f} MiB，设备剩余 {free:.0f} MiB。'
+                     '推理预算 6 GiB，至少保留 192 MiB。请关闭占显存的程序。')
+    return free
+
+
+def _remaining(d, backend, ir, ctx=None):
+    layers = None
+    if backend == 'cuda':
+        free = _check_gpu(d, ir.Budget)
+        if ctx is not None:
+            layers = ir.placement(ctx, free)
+    return _check_host(d, ir.Budget, ctx, layers)
+
+
+def resource_report(runtime):
+    """Read-only install/startup estimate; a real --smoke remains mandatory for acceptance."""
+    import ink_runtime as ir
+    if not runtime.meter:
+        return '资源预检无法读取设备。请检查驱动后运行 --offline --smoke。'
+    try:
+        d = runtime.meter.snap(fresh=True)
+        if d.get('last_error') or not d.get('samples'):
+            raise ir.Budget('未取得有效的内存读数。')
+        fields = [f'当前可用内存 {d["available_mib"] / 1024:.2f} GiB']
+        if runtime.backend == 'cuda':
+            fields.append(f'可用显存 {d["gpu_free_mib"]:.0f} MiB')
+        if d.get('commit_free_mib') is not None:
+            fields.append(f'剩余提交额度 {d["commit_free_mib"] / 1024:.2f} GiB')
+        failures = []
+        for n in (4096, 8192):
+            try:
+                left = _remaining(d, runtime.backend, ir, n)
+                result = '可试' if left >= RAM_TARGET else '余量偏紧'
+            except ir.Budget as exc:
+                failures.append(str(exc))
+                result = '暂不可用'
+            fields.append(f'{n // 1024}K {result}')
+        next_step = (failures[0] + '安装可继续，释放资源后再自测。'
+                     if len(failures) == 2 else '建议先用 4K 自测。')
+        return '资源预检 · ' + '，'.join(fields) + '。' + next_step
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        return f'资源预检暂不可用（{exc}）。请检查后运行 --offline --smoke。'
 
 
 def configure(root, app, backend):
     """After single_camera.install(), keep all reader layers and replace platform-bound hooks."""
     import ink_runtime as ir
+    from memory_reader import IDLE_SECONDS
     root = Path(root).resolve()
     mac = sys.platform == 'darwin'
     if backend not in (('metal', 'cpu') if mac else ('cuda', 'cpu')):
@@ -188,25 +265,113 @@ def configure(root, app, backend):
     if mac:
         ir.Children = MacChildren
 
+    if backend == 'cuda':
+        class CudaMeter(ir.Meter):
+            def __init__(self):
+                self._poll = threading.Lock()
+                super().__init__()
+
+            def _tick(self):
+                # The GPU counters are shared with the regular 250 ms sampler.
+                with self._poll:
+                    available, commit = ir.physical()
+                    super()._tick()
+                    with self._lock:
+                        self._data.update(available_mib=available, commit_free_mib=commit)
+                        self._data.pop('last_error', None)
+
+            def snap(self, fresh=False):
+                if fresh:
+                    try:
+                        self._tick()
+                    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                        raise ir.Budget('无法刷新内存和显存读数，请稍后重试。') from exc
+                return super().snap()
+
     class PortableRuntime(app.Runtime):
         requested_backend = backend
         backend_notice = ''
         device = None
+        _starting_cuda = None
+        _vector_active = False
+        _vector_hot_until = 0
 
         def initialize_meter(self):
             self.backend = backend
             if backend == 'cuda':
-                super().initialize_meter()
+                try:
+                    self.meter = CudaMeter().start()
+                except (OSError, RuntimeError, subprocess.SubprocessError):
+                    self.warning = '无法读取 NVIDIA 显存或系统内存，仍可检索资料。'
                 if self.meter is not None or not server.is_file():
                     return
                 self.backend_notice = 'NVIDIA 显存监控不可用，改用 CPU。'
                 self.backend = 'cpu'
             self.meter = HostMeter().start()
 
+        def _resources(self, ctx=None, event=None):
+            if self.meter is None:
+                raise ir.Budget(self.warning or '无法读取系统可用资源。')
+            # The retrieved passages are already in the request. Releasing the
+            # vector worker here does not change them or the answer prompt.
+            for attempt in range(2):
+                # A failed 8K launch can leave a cached measurement of the
+                # previous worker. Re-read before charging the retry for 4K.
+                d = self.meter.snap(fresh=ctx is not None or bool(attempt))
+                can_free = not attempt and not self._vector_active and self.embed.live()
+                try:
+                    left = _remaining(d, self.backend, ir, ctx)
+                except ir.Budget:
+                    if not can_free:
+                        raise
+                else:
+                    if left >= RAM_TARGET:
+                        return
+                    if not can_free:
+                        if event is not None:
+                            event('status', f'预计加载后可用内存约 {left / 1024:.2f} GiB，'
+                                  '低于 2 GiB，已启用 1.5 GiB 余量保护。')
+                        return
+                self.clear_embed()
+                time.sleep(.55)  # let both the OS and the sampler see the release
+
         def guard(self):
-            if self.backend == 'cuda':
-                return super().guard()
-            _check_host(self.meter.snap(), ir.Budget)
+            # The bundled CUDA launcher calls guard after verification and
+            # unloading the previous context, immediately before placement.
+            if self._starting_cuda and self.model.proc is None:
+                ctx, event = self._starting_cuda
+                return self._resources(ctx, event)
+            self._resources()
+
+        def _idle(self):
+            # The request lock also protects context changes and paper answers.
+            # Never take a worker away from an in-flight request.
+            while not self.exit_idle.wait(1):
+                if self.lock.locked() or self._vector_active or not self.meter:
+                    continue
+                if not (self.model.live() or self.embed.live()):
+                    continue
+                d = self.meter.snap()
+                if (not d.get('last_error') and d.get('available_mib', 0) >= RAM_TARGET
+                        and d['rss_mib'] <= RSS_LIMIT
+                        and (d['gpu_free_mib'] is None or d['gpu_free_mib'] >= DISPLAY_FLOOR)
+                        and (d['gpu_mib'] or 0) <= GPU_LIMIT
+                        and not (self.model.lean and time.monotonic() - self.last >= IDLE_SECONDS)):
+                    continue
+                if not self.lock.acquire(blocking=False):
+                    continue
+                try:
+                    if self._vector_active or not (self.model.live() or self.embed.live()):
+                        continue
+                    if self.model.lean and time.monotonic() - self.last >= IDLE_SECONDS:
+                        self.drop_locked()
+                        continue
+                    try:
+                        self._resources()
+                    except ir.Budget:
+                        self.drop_locked()
+                finally:
+                    self.lock.release()
 
         def verify(self):
             if self.backend == 'cuda':
@@ -234,16 +399,7 @@ def configure(root, app, backend):
             if self.model.proc:
                 self.model.end()
                 time.sleep(.55)
-            # An already completed vector search need not keep its worker resident
-            # if the same host now needs the memory to load the main model.
-            try:
-                _check_host(self.meter.snap(), ir.Budget, n)
-            except ir.Budget:
-                if not self.embed.live():
-                    raise
-                self.clear_embed()
-                time.sleep(.55)
-                _check_host(self.meter.snap(), ir.Budget, n)
+            self._resources(n, event)
             self.model.port = ir.port()
             env = ir.localenv()
             env['LLAMA_API_KEY'] = self.model.secret
@@ -273,7 +429,11 @@ def configure(root, app, backend):
                     event('status', self.backend_notice)
                 try:
                     if self.backend == 'cuda':
-                        return super().start(n, event, abort)
+                        self._starting_cuda = (n, event)
+                        try:
+                            return super().start(n, event, abort)
+                        finally:
+                            self._starting_cuda = None
                     return self._host_start(n, event, abort)
                 except (ir.Budget, ir.Cancelled, ConnectionError):
                     raise
@@ -297,13 +457,60 @@ def configure(root, app, backend):
                 self.touch()
 
         def generate(self, *args, **kw):
-            answer, meta = super().generate(*args, **kw)
+            try:
+                answer, meta = super().generate(*args, **kw)
+            except ir.Budget:
+                self.clear_embed()
+                self.model.end()
+                raise
             if self.backend != 'cuda':
                 meta.update(expert_layout=self.backend, cpu_layers=None, ubatch=128)
             meta['backend'] = self.backend
             return answer, meta
 
+        def clear_embed(self):
+            self._vector_hot_until = 0
+            super().clear_embed()
+
+        def _vector_fits(self):
+            if not self.meter:
+                return False
+            d = self.meter.snap()
+            # /api/tags proves the server is up, not that the weights are
+            # resident. Stop counting them as warm before rag's 10m keep_alive.
+            warm = self.embed.live() and self.embedded and time.monotonic() < self._vector_hot_until
+            return (not d.get('last_error') and d.get('samples', 0) > 0 and
+                    d.get('available_mib', 0) >= RAM_FLOOR + (0 if warm else VECTOR_MIB))
+
         def embed_ready(self, course, abort):
+            if not self._vector_fits():
+                if self.embed.live():
+                    self.clear_embed()
+                return False
+            self._vector_active = True
+            try:
+                return self._start_vector(course, abort)
+            finally:
+                self._vector_active = False
+
+        def embed_api(self, name, body):
+            self._vector_active = True
+            try:
+                if not self._vector_fits():
+                    raise ir.Budget('系统可用内存不足，暂不加载向量模型。')
+                self.guard()
+                data = super().embed_api(name, body)
+                self._vector_hot_until = time.monotonic() + 9 * 60
+                return data
+            except ir.Budget:
+                self.clear_embed()
+                raise
+            finally:
+                self._vector_active = False
+
+        def _start_vector(self, course, abort):
+            if not self.embed.live():
+                self._vector_hot_until = 0
             if not mac:
                 return super().embed_ready(course, abort)
             if self.embed.live() and self.embedded:

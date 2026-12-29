@@ -169,6 +169,7 @@ def serve(root,system,backend,args):
                 raise RuntimeError('整卷答题页面检查失败。')
             print(f'本机独立答题页面通过。实际选择 {info["backend"].upper()}，{info["ctx"]//1024}K。',flush=True)
             if info.get('backend_notice'):print(info['backend_notice'])
+            print(runtime_adapter.resource_report(engine.runtime), flush=True)
             if args.smoke:
                 smoke(engine,port)
             elif args.platform_check:
