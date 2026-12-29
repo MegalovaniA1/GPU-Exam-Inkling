@@ -1,0 +1,32 @@
+.easy #cameraOpen{display:inline-flex;align-items:center;gap:8px;min-height:43px;padding:9px 17px;border:1px solid #cbdbe0;border-radius:9px;font-size:15px;font-weight:550;color:#214657;text-decoration:none;background:#fff}
+.easy #cameraOpen:hover{background:#f0f6f8;border-color:#a2b6be}
+@media(max-width:760px){.easy #cameraOpen{padding-inline:9px;font-size:14px;gap:6px}}
+#cameraOpen svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#cameraDialog{box-sizing:border-box;width:min(920px,95vw);max-width:95vw;max-height:95dvh;padding:20px 24px;border:1px solid #c7dbe1;border-radius:16px;color:#16354a;background:#fff;box-shadow:0 18px 64px #0b273249;overflow:auto}
+#cameraDialog::backdrop{background:rgba(8,28,41,.55)}
+#cameraDialog [hidden]{display:none!important}
+#cameraDialog header,#cameraDialog .camLine{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#cameraDialog header{justify-content:space-between;border:0;padding:0;margin:0;background:none}
+#camHeading{font-size:21px;color:#153249;line-height:1.4;margin:0}
+#camStatus{margin:10px 0;font-size:15px;line-height:1.5}
+#camStatus[data-warn]{color:#994000}
+#cameraDialog.reviewing{width:min(1200px,96vw)}
+#camView{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+#cameraDialog.reviewing #camView{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}
+#camPaper:has(video[hidden]+canvas[hidden]){display:none}
+#camPaper{background:#102630;overflow:auto;align-content:center;border-radius:9px;min-width:0;max-height:58vh}
+#camPaper video,#camPaper canvas{width:100%;max-height:58vh;object-fit:contain;display:block}
+#camPaper canvas{cursor:zoom-in}
+#camPaper canvas.enlarged{cursor:zoom-out;max-height:none;max-width:none;width:auto}
+#camReview{display:flex;flex-direction:column;gap:7px;min-width:0}
+#camReview label{font-weight:650;color:#17384a}
+#camReview textarea{flex:1 1 auto;box-sizing:border-box;display:block;width:100%;min-height:210px;max-height:51vh;margin:0;font:16px/1.55 Consolas,"Microsoft YaHei UI",monospace;resize:vertical;white-space:pre-wrap;padding:10px 12px}
+#camReview small,#camFoot{color:#526d7c;font-size:14px}
+#camChecks{display:flex;align-items:center;flex-wrap:wrap;gap:5px;color:#85420d;font-size:14px}
+#camChecks button{background:#fff5dc;color:#7c3f05;border:1px solid #ecd4a6;border-radius:6px;font-size:14px;padding:3px 8px;min-height:0;cursor:pointer}
+#camChecks button:hover,#camChecks button:focus-visible{background:#ffe4ad}
+#camFoot{display:block;margin-top:10px}
+#cameraDialog .camLine{margin-top:16px}
+#camDevice{min-width:110px;max-width:55%;font-size:15px}
+.camSpacer{flex:1}
+@media(max-width:760px){#cameraDialog{padding:14px}#cameraDialog.reviewing #camView{grid-template-columns:1fr}#cameraDialog.reviewing #camPaper,#cameraDialog.reviewing canvas{max-height:32vh}#cameraDialog .camLine{gap:7px}.camSpacer{display:none}#camDevice{max-width:100%}}

@@ -6,3 +6,7 @@
 **/__pycache__/
 *.log
 .env
+
+/.portable/
+*.part
+.DS_Store

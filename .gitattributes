@@ -10,3 +10,11 @@ CUDA-OCR/glyph.js whitespace=cr-at-eol
 ExamDF/** -text
 Independent39.zip -text
 ExamDF/papers/*.json whitespace=cr-at-eol
+
+install.cmd text eol=crlf
+install.ps1 text eol=crlf
+install.command text eol=lf
+install.py text eol=lf
+portable/*.py text eol=lf
+portable/payload/** -text whitespace=cr-at-eol
+.github/workflows/*.yml text eol=lf

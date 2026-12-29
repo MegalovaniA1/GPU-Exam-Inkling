@@ -1,0 +1,194 @@
+"""One Windows/macOS installer and a local-only independent reader."""
+from __future__ import annotations
+import argparse
+from contextlib import contextmanager
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+import webbrowser
+
+REPO=Path(__file__).resolve().parent
+HOME=REPO/'.portable'
+sys.path[:0]=[str(REPO/'portable'),str(REPO)]
+import deploy
+import engines
+import weights
+
+def cli():
+    ap=argparse.ArgumentParser(description="GPU 课程 · 双平台安装与独立答题")
+    ap.add_argument('--root',type=Path,help='新程序目录，默认 .portable/GPUExam')
+    ap.add_argument('--reuse',type=Path,help='仅复用本机原 GPUExam 中通过校验的模型')
+    ap.add_argument('--offline',action='store_true',help='不访问网络获取组件或模型')
+    ap.add_argument('--backend',choices=('auto','cuda','metal','cpu'),default='auto')
+    ap.add_argument('--ctx',type=int,choices=(4096,8192),default=4096)
+    ap.add_argument('--lean',action='store_true',help='从省内存模式启动')
+    ap.add_argument('--port',type=int,default=18770)
+    ap.add_argument('--no-browser',action='store_true')
+    g=ap.add_mutually_exclusive_group()
+    g.add_argument('--prepare-only',action='store_true',help='完整安装并检测页面后退出')
+    g.add_argument('--platform-check',action='store_true',help='仅实测平台、课程、OCR 和页面，不下载权重，不能代替推理测试')
+    g.add_argument('--check',action='store_true',help='完整离线校验，不启动推理')
+    g.add_argument('--smoke',action='store_true',help='联网准备后运行向量、问答实测，配合 --offline 可断网实测')
+    return ap.parse_args()
+
+@contextmanager
+def lock(path):
+    """Use a kernel lock. It is released even if the installer is interrupted."""
+    with path.open('a+b') as fd:
+        if fd.tell()==0:
+            fd.write(b'0')
+            fd.flush()
+        fd.seek(0)
+        try:
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(fd.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError('当前目录已有安装器或答题服务运行，请使用原窗口。') from exc
+        yield
+
+def request(port,path,body=None):
+    conn=http.client.HTTPConnection('127.0.0.1',port,timeout=600)
+    try:
+        conn.request('GET' if body is None else 'POST',path,
+            body=None if body is None else json.dumps(body,ensure_ascii=False).encode(),
+            headers={'Origin':f'http://127.0.0.1:{port}','Content-Type':'application/json'})
+        res=conn.getresponse()
+        raw=res.read()
+        if res.status!=200:
+            raise RuntimeError(f'本地 {path} 返回 {res.status}，请检查配置与资源余量。')
+        if path=='/':
+            return raw.decode('utf8')
+        if path=='/api/ask':
+            for line in raw.splitlines():
+                event=json.loads(line)
+                if event.get('type')=='done':
+                    return event['data']
+                if event.get('type')=='error':
+                    raise RuntimeError(str(event.get('text') or event.get('error') or '推理失败')[:200])
+            raise RuntimeError('未收到完整答题回执。')
+        return json.loads(raw)
+    finally:
+        conn.close()
+
+def smoke(engine,port):
+    rt=engine.runtime
+    if not rt.embed_ready(engine.course,lambda:None):
+        raise RuntimeError('向量引擎未启动，请检查模型、索引与可用内存。')
+    import rag
+    try:
+        vector=rag.embed(['共享内存的 bank 冲突'])
+        if len(vector)!=1 or len(vector[0])!=1024:
+            raise RuntimeError('向量维度异常。')
+        print('本地向量服务通过，1024 维。',flush=True)
+    finally:
+        rt.clear_embed()
+    start=time.perf_counter()
+    reply=request(port,'/api/ask',dict(
+        q='【单选】在 CUDA 中哪个内置变量表示线程在线程块内的索引？\nA. gridDim\nB. threadIdx\nC. blockIdx\nD. blockDim',
+        code='',choice='auto',code_mode=False,wide=False,cann_mode='auto',lecture_only=False,
+        grounded=False,auto_check=True,stream=True))
+    info=request(port,'/api/home')
+    if not reply.get('ink',{}).get('complete') or not info['ready'] or not info['running']:
+        raise RuntimeError('未完成真实推理，请核对驱动、内存和可用资源。')
+    answer=reply['answer'].strip()
+    print(f'独立答题实测 {info["backend"]}，窗口 {reply["ctx"]}，{time.perf_counter()-start:.2f} 秒，选项 {answer[:8]}。')
+    if answer!='B':
+        raise RuntimeError('回答与自测题参考选项不一致，请检查实际输出。')
+
+def check_ocr(system,root):
+    if system==engines.WIN:
+        from first_start import ocr_languages
+        if not ocr_languages(root):
+            raise RuntimeError('未确认中文 OCR 组件。')
+    else:
+        import mac_ocr
+        mac_ocr.prepare(root)
+
+def serve(root,system,backend,args):
+    os.chdir(root)
+    sys.path[:0]=[str(root/'portable'),str(root/'Photo'),str(root)]
+    import runtime_adapter
+    runtime_adapter.prepare(root)
+    import single_camera as cam
+    app=cam.install()
+    runtime_adapter.configure(root,app,backend)
+    if system!=engines.WIN:
+        import mac_ocr
+        mac_ocr.install(root)
+    test=args.smoke or args.check or args.prepare_only or args.platform_check
+    if test or not (root/'state'/'.ocr-ready').is_file():
+        try:
+            check_ocr(system,root)
+            (root/'state'/'.ocr-ready').touch()
+        except (RuntimeError,OSError) as exc:
+            if test:raise
+            print(f'识别功能未通过自检。{exc} 仍可使用文字答题。')
+    engine=app.ReaderEngine(args.ctx)
+    try:
+        engine.set_mode('lean' if args.lean else 'resident')
+        with app.web(engine,0 if test else args.port) as srv:
+            srv.attached=False
+            srv.cann_assets,srv.diagrams=cam.single.simple.assets()
+            port=srv.server_port
+            url=f'http://127.0.0.1:{port}/'
+            info=request(port,'/api/home')
+            html=request(port,'/')
+            if (not info.get('independent_questions') or info['count']!=1422 or
+                    not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion'))):
+                raise RuntimeError('单题服务、讲义或拍照页面检查失败。')
+            print(f'本机独立答题页面通过。实际选择 {info["backend"].upper()}，{info["ctx"]//1024}K。',flush=True)
+            if info.get('backend_notice'):print(info['backend_notice'])
+            if args.smoke:
+                smoke(engine,port)
+            elif args.platform_check:
+                print('仅通过平台检查，未验证模型推理。')
+            elif test:
+                print('文件与页面已检查。请用 --offline --smoke 验证真实问答。')
+            else:
+                print('答题地址',url,'  关闭此终端或按 Ctrl+C 结束。',flush=True)
+                if not args.no_browser:webbrowser.open(url)
+                while True:time.sleep(1)
+    finally:
+        engine.close()
+
+def main():
+    args=cli()
+    system=engines.identify()
+    if sys.version_info[:2] not in ((3,12),(3,13)):
+        raise RuntimeError('请使用 install.cmd 或 install.command 获取配套 Python。')
+    if not 1024<=args.port<=65535:
+        raise ValueError('端口范围为 1024 到 65535。')
+    root=(args.root or HOME/'GPUExam').expanduser().absolute()
+    if root.is_symlink() or root.is_junction():
+        raise ValueError('请选择实际安装目录。')
+    root=root.resolve()
+    reuse=args.reuse.expanduser().resolve() if args.reuse else None
+    offline=args.offline or args.check
+    tmp=HOME/'tmp'
+    tmp.mkdir(parents=True,exist_ok=True)
+    os.environ.update(TMPDIR=str(tmp),TEMP=str(tmp),TMP=str(tmp),PYTHONDONTWRITEBYTECODE='1')
+    # Installer authentication must not be forwarded to model or OCR subprocesses.
+    with lock(HOME/'install.lock'):
+        deploy.ensure(root,system,offline,args.check or args.smoke)
+        for key in ('GH_TOKEN','GITHUB_TOKEN','GIT_ASKPASS','GITHUB_PAT'):
+            os.environ.pop(key,None)
+        engines.ensure(root,system,HOME/'downloads',offline)
+        backend=engines.select(root,system,args.backend)
+        if not args.platform_check:
+            weights.ensure(root,offline=offline,reuse=reuse)
+        serve(root,system,backend,args)
+
+if __name__=='__main__':
+    try:main()
+    except KeyboardInterrupt:print('已停止。')
+    except (OSError,RuntimeError,ValueError,subprocess.SubprocessError,http.client.HTTPException) as exc:
+        sys.exit('准备或运行未完成。'+str(exc))

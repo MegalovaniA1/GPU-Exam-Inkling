@@ -1,0 +1,28 @@
+<dialog id="cameraDialog" aria-labelledby="camHeading" aria-describedby="camStatus">
+ <header><h2 id="camHeading">拍照识题</h2><button type="button" class="discrete" id="camCancel" autofocus>取消</button></header>
+ <p id="camStatus" role="status" aria-live="polite"></p>
+ <div id="camView">
+  <div id="camPaper">
+   <video hidden id="camVideo" muted autoplay playsinline></video>
+   <canvas id="camFrame" width="1" height="1" hidden title="点击放大或还原照片" aria-label="本次拍摄的题图"></canvas>
+  </div>
+  <div id="camReview" hidden>
+   <label for="camText">核对题干、代码与选项</label>
+   <textarea id="camText" aria-label="拍照识别后可修改的题目" rows="12" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="请对照照片修改识别结果"></textarea>
+   <div id="camChecks" hidden aria-label="建议核对的行"></div>
+   <small id="camCount"></small>
+  </div>
+ </div>
+ <div class="camLine">
+  <select hidden id="camDevice" aria-label="选择摄像头"></select>
+  <button type="button" hidden class="discrete" id="camRetry">重试</button>
+  <button type="button" hidden class="discrete" id="camRotate">旋转 90°</button>
+  <button type="button" hidden class="discrete" id="camAdjust">转到截图框选</button>
+  <button type="button" hidden class="discrete" id="camFile">选择图片</button>
+  <div class="camSpacer"></div>
+  <button type="button" hidden class="btn" id="camFill">只填入题干</button>
+  <button type="button" hidden class="btn primary" id="camShutter">拍照并识别</button>
+  <button type="button" hidden class="btn primary" id="camAnswer">确认并答题</button>
+ </div>
+ <small id="camFoot">仅本机处理，不开麦克风。拍摄后关闭摄像头，确认前不会发题。</small>
+</dialog>

@@ -1,0 +1,42 @@
+name: Private desktop compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [cross-platform]
+    paths: ['.github/workflows/portable.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'MegalovaniA1/GPU-Exam-Inkling' && github.event.repository.private == true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    env:
+      GPU_EXAM_LOCAL_PYTHON: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          lfs: ${{ matrix.os == 'macos-15' }}
+          persist-credentials: false
+      - name: Install isolated native Python
+        run: bash ./install.command --help
+      - name: Check native OCR and process management
+        run: |
+          set -eu
+          py=$(echo .portable/cpython-*/python/bin/python3.13)
+          "$py" -IB -X utf8 portable/mac_ocr_test.py
+          "$py" -IB -X utf8 portable/runtime_tests.py
+      - name: Verify course archive, browser and engine without large model downloads
+        if: matrix.os == 'macos-15'
+        run: |
+          bash ./install.command --platform-check
+          bash ./install.command --platform-check --offline --backend cpu
+      - name: Compile the pinned Intel CPU engine and verify offline reuse
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          py=$(echo .portable/cpython-*/python/bin/python3.13)
+          "$py" -IB -X utf8 portable/platform_probe.py
