@@ -75,6 +75,7 @@
 
   function review(value){
     const read=last?.text===value ? last : null;
+    window.cameraUI?.scripts(read?.scripts,value);
     last=null;
     const parts=groups(value);
     const area=by('camText'), controls=by('camPick');
@@ -116,5 +117,136 @@
     const controls=by('camPick');
     if(controls){controls.replaceChildren();controls.hidden=true}
   }
-  window.photoAssist={focus,guide,region,needsPhoto,prefer,review,groups,remember:data=>{last=data},reset};
+  window.photoAssist={focus,guide,region,needsPhoto,prefer,review,groups,remember:data=>{
+    last=data;window.cameraUI?.scanScripts(data.scripts,data.text);
+  },reset};
+})();
+
+(() => {
+  'use strict';
+  // Estimate local focus from narrow and wide gradient energy. A blank page,
+  // sensor grain and a single high-contrast page edge are poor focus targets.
+  function analyze(video,probe){
+    const W=video.videoWidth,H=video.videoHeight;
+    if(!(W&&H))return null;
+    const scale=Math.min(1,800/Math.max(W,H));
+    const w=Math.floor(W*.84*scale),h=Math.floor(H*.84*scale);
+    if(w<48||h<48)return null;
+    if(probe.width!==w || probe.height!==h){probe.width=w;probe.height=h}
+    const c=probe.getContext('2d',{alpha:false,willReadFrequently:true});
+    c.imageSmoothingQuality='high';
+    c.drawImage(video,.08*W,.08*H,.84*W,.84*H,0,0,w,h);
+    const data=c.getImageData(0,0,w,h).data, n=w*h;
+    const p=new Uint8Array(n),hist=new Uint32Array(256),grain=new Uint32Array(256);
+    for(let i=0,j=0;i<n;i++,j+=4){
+      p[i]=(data[j]*77+data[j+1]*150+data[j+2]*29)>>8;
+      hist[p[i]]++;
+    }
+    const percentile=(a,target)=>{let i=0;while(i<255&&(target-=a[i])>0)i++;return i};
+    const light=percentile(hist,.80*n),contrast=light-percentile(hist,.015*n);
+    let num=0;
+    for(let i=w+1;i<n-w-1;i+=5){
+      grain[Math.abs(p[i]-((p[i-1]+p[i+1]+p[i-w]+p[i+w])>>2))]++;
+      num++;
+    }
+    const noise=percentile(grain,num*.55);
+    let fx=0,fy=0,bx=0,by=0,horiz=0,vert=0,edges=0;
+    const gate=Math.max(17,4*noise,contrast*.18);
+    for(let y=4;y<h-4;y+=2)for(let x=4;x<w-4;x+=2){
+      const i=y*w+x;
+      const a=Math.abs(p[i]-p[i+1]),b=Math.abs(p[i]-p[i+w]);
+      const A=Math.abs(p[i-1]-p[i+2]),B=Math.abs(p[i-w]-p[i+2*w]);
+      if(Math.max(a,b,A,B)<gate)continue;
+      if(a>gate)horiz++;if(b>gate)vert++;
+      fx+=a*a;fy+=b*b;bx+=A*A;by+=B*B;edges++;
+    }
+    const focus=Math.min(fx/Math.max(1,bx),fy/Math.max(1,by));
+    const signal=Math.sqrt((fx+fy)/Math.max(1,edges));
+    const area=4*edges/n,minor=Math.min(horiz,vert)*4/n;
+    // Grid means for motion detection, retaining only the preceding grid.
+    const map=new Uint8Array((w>>3)*(h>>3));
+    for(let y=0,k=0;y<=h-8;y+=8)for(let x=0;x<=w-8;x+=8){
+      let s=0;
+      for(let v=0;v<8;v+=2)for(let u=0;u<8;u+=2)s+=p[(y+v)*w+x+u];
+      map[k++]=s>>4;
+    }
+    const cap=v=>Math.min(1,v);
+    const confidence=cap(area/.03)*cap(contrast/(7*noise+15))*cap(light/110)*
+      cap(signal/Math.max(1,5*noise))**2;
+    const score=confidence*(.5*cap(focus/.45)+.5*cap(signal/100))*(.65+.35*cap(minor/.008));
+    return {light,contrast,noise,focus,area,signal,minor,map,score};
+  }
+  function moved(a,b){
+    if(!b || a.map.length!==b.map.length)return true;
+    const threshold=Math.max(9,a.contrast*.1,a.noise*1.25);
+    let changed=0;
+    for(let i=0;i<a.map.length;i++)if(Math.abs(a.map[i]-b.map[i])>threshold)changed++;
+    return changed>a.map.length*.025;
+  }
+
+  let timer=0,preview=null;
+  function stop(){
+    clearInterval(timer);timer=0;
+    if(preview){preview.width=preview.height=1;preview=null}
+    const hint=document.getElementById('camQuality');
+    if(hint){hint.textContent='';delete hint.dataset.state}
+  }
+
+  function start(video){
+    stop();
+    const probe=preview=document.createElement('canvas');
+    const hint=document.getElementById('camQuality');
+    let last=null,count=0;
+    function tick(){
+      let a=null;
+      try{if(!document.hidden && video.readyState>=2)a=analyze(video,probe)}catch{}
+      let state='hold',msg='保持稳定，正在检查画面。';
+      if(!a){state='unavailable';msg='请查看预览，手动拍照。'}
+      else if(a.light<88){state='dark';msg='画面偏暗，请补光。'}
+      else if(a.contrast<Math.max(20,5.5*a.noise)||a.area<.012){
+        state='empty';msg='文字太少或不够明显，请将题目对准画面中央。';
+      }else if(last && moved(a,last)){state='motion';msg='画面在移动，请稳住试卷。'}
+      else if(a.focus<.183||a.signal<Math.max(16,4.4*a.noise)||a.minor<.0018){
+        state='blur';msg='文字可能偏糊，请调整试卷距离。';
+      }else if(++count>=6){state='ready';msg='画面清晰，可以拍照。'}
+      if(state!=='hold' && state!=='ready')count=0;
+      last=a;
+      if(hint && hint.dataset.state!==state){hint.dataset.state=state;hint.textContent=msg}
+      if(count===6)video.dispatchEvent(new CustomEvent('papersteady'));
+    }
+    timer=setInterval(tick,200);
+    tick();
+  }
+
+  // Rank a short burst with a small probe. Keep one original-colour frame;
+  // never synthesize strokes or stack text from different instants.
+  async function best(video,active){
+    const probe=document.createElement('canvas'),out=document.createElement('canvas');
+    const start=performance.now();
+    let peak=-1,keep=false;
+    try{
+      for(let i=0;i<8 && performance.now()-start<850;i++){
+        if(!active())return null;
+        const a=analyze(video,probe);
+        if(a && a.score>peak){
+          const w=video.videoWidth,h=video.videoHeight;
+          const scale=Math.min(1,2560/Math.max(w,h),Math.sqrt(4900000/(w*h)));
+          const W=Math.floor(w*scale),H=Math.floor(h*scale);
+          if(out.width!==W||out.height!==H){out.width=W;out.height=H}
+          const ctx=out.getContext('2d',{alpha:false});
+          ctx.imageSmoothingQuality='high';
+          ctx.drawImage(video,0,0,W,H);
+          peak=a.score;
+        }
+        if(i<7)await new Promise(done=>setTimeout(done,90));
+      }
+      keep=peak>=0 && active();
+      return keep?out:null;
+    }catch{return null}
+    finally{
+      probe.width=probe.height=1;
+      if(!keep)out.width=out.height=1;
+    }
+  }
+  window.frameGuide={start,stop,best};
 })();

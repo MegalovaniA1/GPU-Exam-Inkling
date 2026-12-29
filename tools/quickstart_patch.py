@@ -1,4 +1,4 @@
-"""Cumulative offline update for the five previous Windows and macOS releases."""
+"""Cumulative offline update for the six previous Windows and macOS releases."""
 import argparse
 import base64
 import hashlib
@@ -10,7 +10,8 @@ import sys
 import tempfile
 
 PAYLOAD = Path(__file__).resolve().parent / 'payload'
-BACKUP = '.gpu-before-ocr-stop-v3.json'
+BACKUP = '.gpu-before-camera-v4.json'
+OCR_BACKUP = '.gpu-before-ocr-stop-v3.json'
 PREVIOUS_BACKUP = '.gpu-before-512-v1.json'
 ADAPTER = 'portable/runtime_adapter.py'
 TESTS = 'portable/runtime_tests.py'
@@ -68,6 +69,7 @@ COMMON_UPDATES = {
     'answer_stream.py': 'f87aaa30748a3c1f5b30f08f9c20068b121ea679f859d412f73f52f8f0686f8d',
     'answer_stream_test.py': '4e4b14296d14406f78ce8b41ca923ee978bdd8e6463b9e7b9f58b455255720cc',
     'photo_capture.js': None,
+    'camera_tools.js': None,
 }
 PAPER_UPDATES = {
     'ocr_setup_test.py': 'e052cee35a7d1d4e6773ff430a442d72f84836007548fa0748d91756def13f77',
@@ -82,8 +84,19 @@ PAPER_UPDATES = {
     'printed_exam.py': '191fc0332ab2ebba5e436171b4673fbde23a849e87e2117ce919ac35675ff3b3',
     'printed_exam_test.py': 'dd5395ee906f3c1be93e297853d7e8616b37521199a96ede5e1d342fa626a9e9',
     'print_pass.js': 'e750061dd029c226fc60b5e8012ca2cdc058922765c90b3e5cd218a4334aee71',
+    'raised_digits.py': None,
 }
 UPDATE_INDEX = 'portable-sha256.json'
+# The previous cumulative patch installed the same files as the .3 ZIP.
+# Older updates and the new payload already cover all other unchanged files.
+OCR_V3 = {
+    'answer_stream.py': '2ee594c1a271f79194cf6bba2dca7004a478c0ea30137bcb1def65f86d9aaf1e',
+    'answer_stream_test.py': '1b4bb149a20430fe51d94bc0227572ff9259e8995a166a6570c658d48139fcc4',
+    'photo_capture.js': 'b604572b2ff20be594f51454546660e7af0602bc6784f4cbe78271ec79b29ed8',
+    'print_reader.py': '855db52dc852f15028bb86e9daf300be88b8d7e202a356edab591e41206729fd',
+    'printed_exam.py': '3109a25d80e9487e7d5f7810a5731d417cacd2238e14e2206fabb02e05c80886',
+    'printed_exam_test.py': 'aa1348cd3a6690982612b1379440e46d247100494f798a30b19b58c13e4aa1ac',
+}
 
 
 def sha(data):
@@ -196,7 +209,7 @@ def portable_updates(original, updates):
             raise ValueError(f'补丁内容校验失败：{key}')
         old = original[key]
         actual = None if old is None else sha(old.replace(b'\r\n', b'\n'))
-        if actual not in (previous, item['sha256']):
+        if actual not in (previous, OCR_V3.get(name, previous), item['sha256']):
             raise ValueError(f'文件缺失、已修改或版本不符：{key}')
         result[key] = (key, item['sha256'])
     return result
@@ -242,10 +255,12 @@ def upgrade(folder, runtime, action):
     if sha(new[ADAPTER]) != CURRENT:
         raise ValueError('运行适配器换行格式异常。')
     installed = os.path.lexists(runtime)
-    if not installed and (folder/PREVIOUS_BACKUP).is_file():
-        prior = json.loads(read(folder/PREVIOUS_BACKUP))
-        if prior['runtime'] != str(runtime):
-            raise ValueError('旧版备份指向其他运行目录，请核对原来的 --root。')
+    if not installed:
+        for filename in (OCR_BACKUP, PREVIOUS_BACKUP):
+            if (folder/filename).is_file():
+                prior = json.loads(read(folder/filename))
+                if prior['runtime'] != str(runtime):
+                    raise ValueError('旧版备份指向其他运行目录，请核对原来的 --root。')
     if installed:
         if runtime.resolve() != runtime or not runtime.is_dir() or runtime.is_symlink() or runtime.is_junction():
             raise ValueError('运行目录必须是普通目录。')
@@ -269,7 +284,7 @@ def upgrade(folder, runtime, action):
         if snapshot[k] not in (original[k], new[k]) or (not saved and snapshot[k] != original[k]):
             raise ValueError(f'存在本地改动，未覆盖：{paths[k]}')
     ready = snapshot == new
-    features = 'v2026.12.30.3 拍照更新、停止本题、512 MiB 预留和一键启动'
+    features = 'v2026.12.30.4 拍照增强与符号输入、停止本题、512 MiB 预留和一键启动'
     if action != 'rollback' and not paper:
         print('原版仅支持单题，保留系统 OCR，不新增整卷和独立印刷识别组件。')
     elif action != 'rollback':

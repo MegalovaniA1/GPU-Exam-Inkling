@@ -93,6 +93,16 @@ def infer(crop):
     pos=np.flatnonzero((tokens!=0)&(tokens!=np.r_[-1,tokens[:-1]]))
     return ''.join(symbols[t] for t in tokens[pos]).strip(),round(float(p[pos,tokens[pos]].mean()),4) if len(pos) else 0.
 
+def _scripts(crop,text):
+    # Secondary annotations only. The original row is always kept intact.
+    if not re.search(r'[A-Za-z0-9]\d',text) or len(text)>250:
+        return []
+    try:
+        from raised_digits import script_hints
+        return script_hints(crop,text,cv,np)
+    except Exception:
+        return []
+
 def recognise(data):
     gray=cv.imdecode(np.frombuffer(data,np.uint8),cv.IMREAD_GRAYSCALE)
     if gray is None or gray.size>6200000:raise ValueError('Invalid image')
@@ -106,7 +116,7 @@ def recognise(data):
             alt,conf=infer(cv.resize(crop,None,fx=1.23,fy=1))
             if conf>score+.015 and len(alt)>=len(text)*.8 and alt:
                 text,score=alt,conf
-        out.append([text,score,x,a,y,b])
+        out.append([text,score,x,a,y,b,_scripts(crop,text)])
     return out
 
 # The ordinary digital-paper pass above is intentionally separate. Photos may
@@ -243,6 +253,45 @@ def line_pixels(gray,box):
     return cv.warpAffine(gray,m,(width,height),flags=cv.INTER_CUBIC,borderMode=cv.BORDER_REPLICATE)
 
 
+def _restore_line(roi,h):
+    """Try regularized deblurring only on a small uncertain photo row."""
+    height,width=roi.shape
+    if h<5 or h>38 or width<40 or roi.size>140000:
+        return None
+    # With very little light the whole-page polarity estimate can be wrong.
+    # Estimate the paper brightness from the margins around this baseline.
+    a=roi.astype(np.float32)
+    margin=max(1,height//5)
+    if a[margin:-margin].mean()>(a[:margin].mean()+a[-margin:].mean())/2:
+        a=255-a
+    dark=a.mean()<90
+    # Wiener filter for a mild Gaussian defocus. DCT uses reflected edges.
+    # Stronger regularization in poor light limits amplification of noise.
+    sigma=min(2.5,max(.85,h*(.15 if dark else .18)))
+    k=.055 if dark else .012
+    u=2*cv.getOptimalDFTSize((width+1)//2)
+    v=2*cv.getOptimalDFTSize((height+1)//2)
+    a=cv.copyMakeBorder(a,0,v-height,0,u-width,cv.BORDER_REFLECT)
+    fx=np.arange(u,dtype=np.float32)/u
+    fy=np.arange(v,dtype=np.float32)/v
+    kernel=np.exp((fx**2+fy[:,None]**2)*(-.5*(np.pi*sigma)**2))
+    ink=cv.idct(cv.dct(a)*kernel/(kernel**2+k))[:height,:width]
+    # Remove the local lighting gradient, without binarizing fine strokes.
+    span=max(3,round(h))
+    bg=cv.dilate(cv.GaussianBlur(ink,(3,3),.65),np.ones((2*span,span),np.uint8))
+    detail=(bg-ink)/np.maximum(30,bg)
+    contrast=float(np.percentile(detail,98))
+    if contrast<.07:
+        return None
+    return np.clip(225-detail*(156/contrast),0,255).astype(np.uint8)
+
+
+def _notation(text):
+    # Keep decimal groups and signs. Compatibility normalization would
+    # collapse superscript exponents into ordinary digits.
+    return re.findall(r'\d+(?:[.．]\d+)?|[⁰¹²³⁴⁵⁶⁷⁸⁹₀-₉⁺⁻ᵀ√×÷≤≥≠≈+\-−*/%^=<>~!&|()[\]{}]',text)
+
+
 def read_photo(data):
     import time
     started=time.monotonic()
@@ -313,9 +362,27 @@ def read_photo(data):
             penalty=max(0,.85-len(line.replace(' ',''))/max(1,limit))
             return score+.075*bool(opt)-penalty*.34
         text,conf=max(choices,key=rank)
+        # A second view of the same row may reveal softened strokes. Do not
+        # silently change numbers, operators or an existing option marker.
+        if conf<.94 and time.monotonic()-started<10:
+            try:
+                restored=_restore_line(roi,h)
+            except cv.error:
+                restored=None
+            if restored is not None:
+                s,c=infer(restored)
+                changed=s.replace(' ','')!=text.replace(' ','')
+                if changed and c>=conf-.04:
+                    old_option=re.match(marker,text)
+                    reliable=c>=conf+.04 and c>.68 and .85*limit<=len(s.replace(' ',''))<=limit*1.25
+                    if (reliable and _notation(s)==_notation(text)
+                            and (not old_option or s.startswith(old_option[0]))):
+                        text,conf=s,c
+                    conf=min(conf,.91)
         if len({v.replace(' ','') for v,c in choices if c>=conf-.04})>1:
             conf=min(conf,.91)
-        result.append([text,conf,round(x-w/2),round(y-h),round(x+w/2),round(y+h)])
+        hints=_scripts(roi,text)
+        result.append([text,conf,round(x-w/2),round(y-h),round(x+w/2),round(y+h),hints])
     return dict(rows=result,rectified=rectified,detected=detected)
 
 

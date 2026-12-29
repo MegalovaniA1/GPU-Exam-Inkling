@@ -32,19 +32,30 @@ def eligible(rows):
     tagged=any(TAG.search(s[:18]) for s in texts)
     return tagged or len(opts)>=2 or (len(opts)>0 and any(NUMBERED.match(s) for s in texts))
 
+def _suggestions(rows):
+    hints=[]
+    for number,row in enumerate(rows,1):
+        if len(row)<7 or CODE.search(row[0]):
+            continue
+        for original,proposal in row[6][:3]:
+            if original and original!=proposal and row[0].count(original)==1:
+                hints.append([number,original,proposal])
+    return hints[:8]
+
 def format_rows(rows, page):
     """Preserve line order and glyphs, including deliberately invalid choices."""
     if not eligible(rows):
         return None
     rows=list(rows)
-    height=statistics.median(bottom-top for _,_,_,top,_,bottom in rows)
+    height=statistics.median(row[5]-row[3] for row in rows)
     if page and len(rows)>2 and FOOT.fullmatch(rows[-1][0]) and rows[-1][3]-rows[-2][5]>height*1.8:
         rows.pop()
     lefts=[x for s,_,x,*_ in rows if CODE.search(s) and not OPTION.match(s)]
     left=min(lefts) if lefts else 0
     text=[]
     weak=[]
-    for line,confidence,x,top,end,bottom in rows:
+    for row in rows:
+        line,confidence,x,top,end,bottom=row[:6]
         if not line:
             continue
         option=OPTION.match(line)
@@ -58,7 +69,8 @@ def format_rows(rows, page):
         text.append(line)
     if not text or sum(map(len,text))>45000:
         return None
-    return dict(ok=True,text='\n'.join(text),weak=sorted(set(weak)),lang='印刷题 · CPU')
+    return dict(ok=True,text='\n'.join(text),weak=sorted(set(weak)),lang='印刷题 · CPU',
+                scripts=[] if page else _suggestions([r for r in rows if r[0]]))
 
 def format_photo(result):
     """Offer uncertain lines for review without inventing missing text or option labels."""
@@ -84,7 +96,7 @@ def format_photo(result):
         m=OPTION.match(line) or WRAPPED.match(line)
         parts.append(line[:m.end()].rstrip()+' '+line[m.end():] if m else line)
     weak=[i+1 for i,r in enumerate(rows) if r[1]<.92]
-    return dict(ok=True,photo=True,text='\n'.join(parts),weak=weak,
+    return dict(ok=True,photo=True,text='\n'.join(parts),weak=weak,scripts=_suggestions(rows),
                 confidence=round(confidence,3),partial=len(rows)!=len(lines),
                 detected=bool(result.get('detected')),rectified=bool(result.get('rectified')),
                 lang='拍照文字 · CPU')

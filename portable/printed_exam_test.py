@@ -9,6 +9,17 @@ def lines(text,conf=.96):
     return [[s,conf,10,i*36,100,i*36+25] for i,s in enumerate(text.splitlines())]
 
 class TestPrinted(unittest.TestCase):
+    def test_scripts_are_not_part_of_the_question(self):
+        rows=lines('1. 计算210的值？\nA. 210\nB. 1024')
+        rows[0].append([['210','2¹⁰']])
+        for data in (format_rows(rows,False),format_photo(dict(rows=rows))):
+            self.assertIn('计算210',data['text'])
+            self.assertNotIn('¹',data['text'])
+            self.assertEqual(data['scripts'],[[1,'210','2¹⁰']])
+        self.assertEqual(format_rows(rows,True)['scripts'],[])
+        rows[0][0]='int a = 210;'
+        self.assertEqual(format_rows(rows,False)['scripts'],[])
+
     def test_delimiters(self):
         for a,b in [('(A)','(B)'),('（Ａ）','（Ｂ）'),('[A]','[B]')]:
             self.assertEqual(format_photo(dict(rows=lines(f'下列包括\n{a}一\n{b}二')))['text'],

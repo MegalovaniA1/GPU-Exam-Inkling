@@ -93,7 +93,8 @@ def install(app, simple):
     key = secrets.token_urlsafe(32)
     script = Path(__file__).with_name('answer_stream.js').read_bytes().replace(
         b'__INK_PAGE_KEY__', key.encode('ascii'))
-    photo = Path(__file__).with_name('photo_capture.js').read_bytes()
+    photo = b'\n'.join(Path(__file__).with_name(name).read_bytes()
+                       for name in ('photo_capture.js', 'camera_tools.js'))
     render = simple.fresh_page
 
     def page(*args, **kwargs):
@@ -114,13 +115,38 @@ def install(app, simple):
             html = html.replace(b"const track=stream.getVideoTracks()[0];",
                                 b"const track=stream.getVideoTracks()[0];window.photoAssist?.focus(track);", 1)
             html = html.replace(b"view('live');message(",b"view('live');message(window.photoAssist?.guide(video)||",1)
+            # Only switch on multi-frame capture if this camera has the entire
+            # matching lifecycle, including cancellation and visibility handling.
+            burst = {
+                b'function release(){': b'function release(){window.cameraUI?.stop();',
+                b'phase=mode;': b'phase=mode;window.cameraUI?.view(mode);',
+                b'function take(){': b'async function take(){',
+                b'const scale=Math.min(1,4000/Math.max(w,h));': b"""
+   const current=stream, token=gen;
+   const valid=()=>active(token)&&stream===current&&phase==='burst';
+   phase='burst';shutter.disabled=true;device.hidden=true;
+   const best=await window.cameraUI?.capture(video,valid);
+   if(!valid()){if(best)best.width=best.height=1;return}
+   const scale=Math.min(1,2560/Math.max(w,h),Math.sqrt(4900000/(w*h)));""",
+                b'ctx.drawImage(video,-u/2,-v/2,u,v);': b"""
+   if(window.cameraUI?.flipped())ctx.scale(-1,1);
+   ctx.drawImage(best||video,-u/2,-v/2,u,v);
+   if(best)best.width=best.height=1;""",
+                b"phase==='live'||phase==='starting'": b"phase==='live'||phase==='starting'||phase==='burst'",
+                b"checkText();flagLines();": b"checkText();flagLines();window.cameraUI?.check();",
+            }
+            prefix, marker, camera=html.partition(b'<dialog id="cameraDialog"')
+            if marker and all(anchor in camera for anchor in burst):
+                for anchor, replacement in burst.items():
+                    camera=camera.replace(anchor,replacement,1)
+                html=prefix+marker+camera
             html = html.replace('转到截图框选'.encode(),'框选一道题'.encode(),1)
             html = html.replace(b'<div id="camReview" hidden>',
                                 b'<div id="camReview" hidden><div id="camPick" hidden></div>', 1)
             html = html.replace(b"review($('scanText').value);return",
                                 b"review($('scanText').value,window.photoAssist?.review($('scanText').value));return", 1)
             html = html.replace(b"function recognise(blob,t){", b"function recognise(blob,t){window.photoAssist?.reset();", 1)
-            html = html.replace(b"++gen;unwatch();release();",b"++gen;unwatch();release();window.photoAssist?.reset();",1)
+            html = html.replace(b"++gen;unwatch();release();",b"++gen;unwatch();release();window.photoAssist?.reset();window.cameraUI?.close();",1)
             html = html.replace(b'</body>',b'<script>'+photo+b'</script></body>',1)
         return html
 

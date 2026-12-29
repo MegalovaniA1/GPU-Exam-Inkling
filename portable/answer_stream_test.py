@@ -49,6 +49,10 @@ def test(root):
 
             status, _, html = call()
             assert status == 200 and html.count(b'async function askInk(') == 1
+            assert html.count(b'window.cameraUI?.capture(video,valid)')==1
+            assert b"phase==='starting'||phase==='burst'" in html
+            assert b"ctx.drawImage(best||video" in html and b"window.cameraUI?.stop()" in html
+            assert b"window.cameraUI?.check();" in html
             assert '__INK_PAGE_KEY__' not in html.decode('utf8')
             token, = re.findall(rb"'X-Inkling-Page':'([a-zA-Z0-9_-]+)'", html)
             h = {'Content-Type': 'application/json', 'Origin': 'null',
