@@ -1,5 +1,7 @@
 # 旧版基础包 · 设备稳定性与截图测试
 
+> 公开版 v2026.12.30.8 已移除本课程往年真题和照片。历史测试记录按当时版本保留。当前安装、迁移与验收以[首页说明](README.md)为准。
+
 本页保留 21 到 26 的原始安装与测试流程，供基础核验、离线 OCR 验证和旧版排障使用。新版独立答题用 [39 入口和 D/F 复测](README.md)，完成本页基础检查后请关闭旧服务。
 
 ## 1　下载到接收机
@@ -37,15 +39,15 @@ if ($LASTEXITCODE) { throw '校验或解压失败，先查看上方信息' }
 
 | 检查项 | 应有值 |
 |---|---|
-| 文件名 | `GPUExam-20261227.zip` |
-| 文件大小 | 1,732,880,207 字节，约 1.61 GiB |
-| SHA-256 | `411d00eef6a48c5a98faf385d57260d2154b83b1b1d7d8e072d265f4b6c83195` |
+| 文件名 | `GPUExam-Public.zip` |
+| 文件大小 | 1,694,664,072 字节，约 1.58 GiB |
+| SHA-256 | `05e142bb4a5454a45412b9db329f18f7bae84c99f1163f62c07687905bfacaf8` |
 
 手上已有原始 ZIP 时，在文件所在目录执行以下命令。文件名不同请替换第一行中的文件名。ZIP 已含一层 `GPUExam`，解压到 D 盘根目录即可。手动解压后请按 3.1 和 4.1 补装截图工具。如果用 `prepare.py` 已成功解压，直接进入第 2 步。
 
 ~~~powershell
-$zip = Get-Item -LiteralPath '.\GPUExam-20261227.zip' -ErrorAction Stop
-if ($zip.Length -ne 1732880207 -or (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne '411d00eef6a48c5a98faf385d57260d2154b83b1b1d7d8e072d265f4b6c83195') { throw '压缩包不完整或版本不符' }
+$zip = Get-Item -LiteralPath '.\GPUExam-Public.zip' -ErrorAction Stop
+if ($zip.Length -ne 1694664072 -or (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne '05e142bb4a5454a45412b9db329f18f7bae84c99f1163f62c07687905bfacaf8') { throw '压缩包不完整或版本不符' }
 if (Test-Path -LiteralPath 'D:\GPUExam') { throw '请先选择一个空的安装位置，保留原有版本' }
 python -IB -X utf8 -m zipfile -e $zip.FullName 'D:\'
 if ($LASTEXITCODE) { throw '解压失败' }

@@ -202,6 +202,8 @@ def serve(root,system,backend,args):
             info=request(port,'/api/home')
             html=request(port,'/')
             if (not info.get('independent_questions') or info['count']!=1422 or
+                    info.get('banks') != {'exam':130, 'practice':2186} or
+                    any(link in html for link in ('href="/past"', '往年题原图', '查看往年题')) or
                     not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion','portable-backend','paperOpen','reasoningBudget'))):
                 raise RuntimeError('单题服务、讲义或拍照页面检查失败。')
             if '/paper.js' not in request(port,'/paper'):

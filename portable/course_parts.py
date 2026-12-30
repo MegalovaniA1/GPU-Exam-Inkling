@@ -13,7 +13,11 @@ from urllib.parse import urlsplit
 _SLUG = 'MegalovaniA1/GPU-Exam-Inkling'
 _ORIGIN = f'https://github.com/{_SLUG}.git'
 _ENDPOINT = _ORIGIN + '/info/lfs'
-_MANIFEST = '96bf6e5fc0427725682e037f35eb0d6d4e93979e116f16e13fd738fe25a0816c'
+_MANIFEST = '937b4c2b6b3d79c60a66fc9e8cf2b90239d5fa90a89ee0cd5650edc61fef2576'
+_BASE_SIZES = (
+    133553417, 134217622, 134217728, 134217728, 134217728, 96697325, 134217728,
+    134217728, 134217728, 134217728, 134217728, 134217728, 122236156,
+)
 _CANN = {
     'CANN39.zip.part01': ('f9d159c81c9272991378a53fe014f61e24292bc2b37dc34574f7428d5dba2dac', 100663296),
     'CANN39.zip.part02': ('0a8198ae774ccee24a7fccf3d867695289befdd33a94085837979a899729064f', 90510409),
@@ -38,7 +42,7 @@ def _specs(repo):
     files = {}
     for i, line in enumerate(manifest.decode('ascii').splitlines(), 1):
         oid, rel = line.split()
-        files[Path(rel).name] = (oid, 134217728 if i < 13 else 122267471)
+        files[Path(rel).name] = (oid, _BASE_SIZES[i - 1])
     return {**files, **_CANN}
 
 

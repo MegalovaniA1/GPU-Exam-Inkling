@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 SRC = Path(__file__).resolve().parent / 'CUDA-OCR'
-BASE = 'e1f90bcefa109d6e3e7bbb41c7f7584170d1759f3da1b24aabc1d93048d38bc6'
+BASE = 'ea0b56473129a9e7dec2b4a2effdcf0c7648cb0c90ac5d93525c25b5e64faf02'
 PREVIOUS = '726add29c1bface02bd541ef51275997d60069fb405814ad4918226d3a145af3'
 BUNDLE = '9c1e7b4327515ee8919cad7f07b8883a5fda437c9fc25ebd8293d339c408494f'
 

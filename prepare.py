@@ -10,9 +10,9 @@ import subprocess
 import sys
 import zipfile
 
-ARCHIVE = "GPUExam-20261227.zip"
-SHA256 = "411d00eef6a48c5a98faf385d57260d2154b83b1b1d7d8e072d265f4b6c83195"
-SIZE = 1_732_880_207
+ARCHIVE = "GPUExam-Public.zip"
+SHA256 = "05e142bb4a5454a45412b9db329f18f7bae84c99f1163f62c07687905bfacaf8"
+SIZE = 1_694_664_072
 ROOT = Path(__file__).resolve().parent
 
 

@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-PROGRAM = '1bd6c0b4e46ddfbe84bc1bc93f91967e3f21de60bb6cab6003fc33e5379580a3'
+PROGRAM = '8be88416ac1428e0263137274a6f813bf1f364540e8b9ad125cf9c34a7689362'
 PICTURES = '3f2a2145882281a003f76eed0d8a2502e559b80ec28b3ddb4e2c481132e12697'
 PARTS = {
     'CANN39.zip.part01': 'f9d159c81c9272991378a53fe014f61e24292bc2b37dc34574f7428d5dba2dac',
@@ -73,7 +73,7 @@ def inspect_or_copy(root, stage):
                             with path.open('xb') as dst:
                                 shutil.copyfileobj(src,dst)
                     count+=1
-    require(count==1116, '组件文件数量不符')
+    require(count==1114, '组件文件数量不符')
     return count
 
 
@@ -85,7 +85,7 @@ def install(root,check=False):
     require(sys.platform=='win32' and sys.version_info>=(3,12) and sys.maxsize>2**32, '需 Windows x64 和 64 位 Python 3.12 以上。')
     root=root.absolute()
     require(root.is_dir() and root==root.resolve() and not root.is_junction(), '请选择实际安装目录。')
-    require(sha(root/'files.sha256.json')=='e1f90bcefa109d6e3e7bbb41c7f7584170d1759f3da1b24aabc1d93048d38bc6','基础课程版本不一致。')
+    require(sha(root/'files.sha256.json')=='ea0b56473129a9e7dec2b4a2effdcf0c7648cb0c90ac5d93525c25b5e64faf02','基础课程版本不一致。')
     paths=[root/n for n in TARGETS]
     for p in paths:
         require(not p.is_symlink() and not p.is_junction(), '发现重定向目录 '+str(p))
