@@ -12,6 +12,7 @@ import zipfile
 import zlib
 
 from paper_split import split_text, strip_answers
+from paper_shared import prefix_lines
 
 
 MAX_FILE = 16 * 1024 * 1024
@@ -163,6 +164,13 @@ def _structured(text, ext):
         if any(row.get(k) for k in ('image', 'images', '图片', 'diagram')):
             extra.append(_MEDIA)
         items.append(dict(id=str(ident).strip(), kind=kind, q=q, warnings=list(dict.fromkeys(warnings + extra))))
+        # An explicit JSON field is specific to this row. Missing entries do
+        # not inherit anything. Exported papers already carry the prefix in q.
+        n = row.get('shared_lines')
+        if shared.strip():
+            n = shared.count('\n') + 1 if q.startswith(shared+'\n') else 0
+        if prefix_lines(q, n):
+            items[-1]['shared_lines'] = n
     return dict(items=items, warnings=[])
 
 

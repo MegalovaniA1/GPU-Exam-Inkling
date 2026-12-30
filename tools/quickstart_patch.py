@@ -1,4 +1,4 @@
-"""Cumulative offline update for the six previous Windows and macOS releases."""
+"""Cumulative offline update for the seven previous Windows and macOS releases."""
 import argparse
 import base64
 import hashlib
@@ -10,7 +10,12 @@ import sys
 import tempfile
 
 PAYLOAD = Path(__file__).resolve().parent / 'payload'
-BACKUP = '.gpu-before-camera-v4.json'
+BACKUP = '.gpu-before-shared-v5.json'
+CAMERA_BACKUP = '.gpu-before-camera-v4.json'
+PREVIEWS = {
+    '.gpu-before-shared-code-preview.json': 'GPU-Shared-Code-Preview',
+    '.gpu-before-code-photo-preview.json': 'GPU-Code-Photo-Preview',
+}
 OCR_BACKUP = '.gpu-before-ocr-stop-v3.json'
 PREVIOUS_BACKUP = '.gpu-before-512-v1.json'
 ADAPTER = 'portable/runtime_adapter.py'
@@ -70,8 +75,16 @@ COMMON_UPDATES = {
     'answer_stream_test.py': '4e4b14296d14406f78ce8b41ca923ee978bdd8e6463b9e7b9f58b455255720cc',
     'photo_capture.js': None,
     'camera_tools.js': None,
+    'camera_closeup.js': None,
 }
 PAPER_UPDATES = {
+    'code_photo.js': None,
+    'code_photo.py': None,
+    'paper_shared.py': None,
+    'paper_shared_test.py': None,
+    'paper.css': '249a0b37a5e4bd9e8f3778376996fd6ff05f7a044a675a0314b360ac81e2b308',
+    'paper_files.py': '0f230133788c20e2f6511197e04beb3e8563a06ff06cda76bf9d7745c208d959',
+    'paper_split.py': '26e167396c4aad0a85890bb8710ec4d326568239d3d807c618e71a818a9cb46a',
     'ocr_setup_test.py': 'e052cee35a7d1d4e6773ff430a442d72f84836007548fa0748d91756def13f77',
     'ocr_setup.py': '515e38461927406f133f771669c1116b41583aca9d5b9b289a5334282367e768',
     'paper.html': '5f7c683696af0b5088b2e93880c11e0a6aeefc28eb018b3783a8c3e50f3243d8',
@@ -87,15 +100,25 @@ PAPER_UPDATES = {
     'raised_digits.py': None,
 }
 UPDATE_INDEX = 'portable-sha256.json'
-# The previous cumulative patch installed the same files as the .3 ZIP.
-# Older updates and the new payload already cover all other unchanged files.
+# Published .3 / .4 payloads not covered by the base and current hashes.
 OCR_V3 = {
+    'paper.html': 'a287610a4647fc2dfcc5b44793ff8c2e8facacf8108c7a59d91495b6db908f30',
+    'paper.js': '5a26362e6e52e90abdc1b9eadeac9e4baeb288361f808f21b5c066d8783c6dce',
+    'paper_queue.py': '2fe3fa70b8b7d56a37eab48ec621b6cf2d79a2c771e0e055a4dfb31bfb423529',
+    'paper_web.py': '6db6ad0a7c4e11e18e8684a0a78a8b0679dc1cbcf1b316ce66a07a3f673077ed',
     'answer_stream.py': '2ee594c1a271f79194cf6bba2dca7004a478c0ea30137bcb1def65f86d9aaf1e',
     'answer_stream_test.py': '1b4bb149a20430fe51d94bc0227572ff9259e8995a166a6570c658d48139fcc4',
     'photo_capture.js': 'b604572b2ff20be594f51454546660e7af0602bc6784f4cbe78271ec79b29ed8',
     'print_reader.py': '855db52dc852f15028bb86e9daf300be88b8d7e202a356edab591e41206729fd',
     'printed_exam.py': '3109a25d80e9487e7d5f7810a5731d417cacd2238e14e2206fabb02e05c80886',
     'printed_exam_test.py': 'aa1348cd3a6690982612b1379440e46d247100494f798a30b19b58c13e4aa1ac',
+}
+CAMERA_V4 = {
+    'answer_stream.py': '4a66b6f5431fecd398062f2232c9c9aa0f5f2f73d851fa3c8029b556d822c25f',
+    'camera_tools.js': 'd453002f9289574e57fff758f0948896d3dffe3de4ef9268950afb0a56994185',
+    'photo_capture.js': 'a4e3229dd2127d1bf1f79db15f5f4c37d8b11c832e7f8db153489723e0c93987',
+    'print_reader.py': 'aaf545d337339b6cf6edcc2d3f4e296093bf029faeacc5a535fca6f0e5d75b55',
+    'printed_exam.py': '49edbf993e685daee74066e7e3c913f8c324a21b394da44434b4a747366d88cd',
 }
 
 
@@ -209,13 +232,17 @@ def portable_updates(original, updates):
             raise ValueError(f'补丁内容校验失败：{key}')
         old = original[key]
         actual = None if old is None else sha(old.replace(b'\r\n', b'\n'))
-        if actual not in (previous, OCR_V3.get(name, previous), item['sha256']):
+        if actual not in (previous, OCR_V3.get(name, previous), CAMERA_V4.get(name, previous), item['sha256']):
             raise ValueError(f'文件缺失、已修改或版本不符：{key}')
         result[key] = (key, item['sha256'])
     return result
 
 
 def upgrade(folder, runtime, action):
+    for filename, preview in PREVIEWS.items():
+        if os.path.lexists(folder/filename):
+            raise ValueError(f'检测到试用版备份。请先在原 {preview} 目录中用该试用版的 quickstart_patch.py '
+                             '对同一安装目录执行 --rollback，确认 ROLLED_BACK 后再升级。请勿手动删除备份。')
     for name, expected in BASE.items():
         checked(read(folder/name), expected, name)
     paper = (folder/'portable/paper_web.py').is_file()
@@ -256,7 +283,7 @@ def upgrade(folder, runtime, action):
         raise ValueError('运行适配器换行格式异常。')
     installed = os.path.lexists(runtime)
     if not installed:
-        for filename in (OCR_BACKUP, PREVIOUS_BACKUP):
+        for filename in (CAMERA_BACKUP, OCR_BACKUP, PREVIOUS_BACKUP):
             if (folder/filename).is_file():
                 prior = json.loads(read(folder/filename))
                 if prior['runtime'] != str(runtime):
@@ -284,7 +311,7 @@ def upgrade(folder, runtime, action):
         if snapshot[k] not in (original[k], new[k]) or (not saved and snapshot[k] != original[k]):
             raise ValueError(f'存在本地改动，未覆盖：{paths[k]}')
     ready = snapshot == new
-    features = 'v2026.12.30.4 拍照增强与符号输入、停止本题、512 MiB 预留和一键启动'
+    features = 'v2026.12.30.5 共用代码、补拍代码、题型选择、停止本题、512 MiB 预留和一键启动'
     if action != 'rollback' and not paper:
         print('原版仅支持单题，保留系统 OCR，不新增整卷和独立印刷识别组件。')
     elif action != 'rollback':

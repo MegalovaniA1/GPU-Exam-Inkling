@@ -1,8 +1,10 @@
 """Conservative, line-oriented GPU exam import. Never execute document content."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import html
 import re
+
+import paper_shared
 
 _KIND = (r'(?:不定项(?:选择)?|多(?:项)?选(?:择)?|单(?:项)?选(?:择)?|'
          r'问答|简答|论述|填空|编程|计算|判断)题?')
@@ -30,10 +32,11 @@ _HEAD = re.compile(
     rf'|({_NUMBER})\s*{_SEP}|([a-zA-Z]{{1,3}}[0-9０-９]{{1,4}})(?=\s|[·【\[]|$)'
     r'|([0-9０-９]{1,4})(?=\s|[【\[]|$))\s*(?:·\s*)?')
 _INLINE = re.compile(rf'(?<=\s)(?=第\s*{_NUMBER}\s*题|{_NUMBER}{_SEP})')
-_RANGE = re.compile(rf'(?:第\s*)?({_NUMBER})\s*(?:题\s*)?([—–－\-~～至到、,，和])\s*'
+_RANGE = re.compile(rf'(?:第\s*)?({_NUMBER})\s*(?:小?题\s*)?([—–－\-~～至到、,，和])\s*'
                     rf'(?:第\s*)?({_NUMBER})\s*(?:小?题)?')
+_EN_RANGE = re.compile(rf'\bquestions?\s+({_NUMBER})\s*([—–－\-~～]|to|through|and)\s*({_NUMBER})\b',re.I)
 _SHARED = re.compile(r'共用|共享以下|共享下列|共读|共同使用|公共题干|'
-                     r'回答|适用|据此|供第|用于第|完成下列')
+                     r'回答|适用|据此|供\s*(?:第|\d)|用于第|完成下列|(?:代码|材料|程序).{0,8}供')
 _OPTION = re.compile(r'(?<!\S)(?:[（(]\s*([A-HＡ-Ｈ])\s*[)）]|([A-HＡ-Ｈ])\s*(?:[.．、)）·]|[:：](?![:：])))\s*')
 _WIDE = str.maketrans('０１２３４５６７８９ＡＢＣＤＥＦＧＨ', '0123456789ABCDEFGH')
 _CODE = re.compile(r'^(?:(?:__\w+__|struct|void|double|char|float\d?|int\d?|unsigned|size_t|'
@@ -204,11 +207,13 @@ def _options(line):
 
 
 def _range(line):
-    if not _SHARED.search(line) or not re.search('题|共用',line):
-        return None
     # "5、11、17 个线程没有共用指令" describes data, not a question range.
-    match = next((m for m in _RANGE.finditer(line)
-                  if '题' in m[0] or m[0].startswith('第')), None)
+    match = None
+    if _SHARED.search(line) or re.search(r'阅读(?:以下|下列|下面)?(?:程序|代码|材料)|(?:以下|下列)(?:程序|代码|材料)[：:]\s*$',line):
+        match = next((m for m in _RANGE.finditer(line)
+                      if '题' in m[0] or m[0].startswith('第') or m[1].upper().startswith('Q')), None)
+    if not match and re.search(r'\b(?:refer|use|using|share|following|based on|answer|for)\b',line,re.I):
+        match = _EN_RANGE.search(line)
     if not match:
         return None
     left, sep, right = (_id(s) for s in match.groups())
@@ -219,7 +224,7 @@ def _range(line):
     lo, hi = int(a[2]), int(b[2])
     if lo > hi:
         return None
-    return a[1], lo, hi, sep in '、,，和'
+    return a[1], lo, hi, sep in '、,，和' or sep == 'AND'
 
 
 def _paragraphs(text):
@@ -252,15 +257,20 @@ def _paragraphs(text):
 class _Shared:
     scope: tuple
     content: str
-    count: int = 0
+    seen: set = field(default_factory=set)
+    family: str | None = None
 
     def applies(self, key):
         prefix, lo, hi, pair = self.scope
         m = re.fullmatch(r'([A-Z]*)(\d+)', key)
-        if not m or prefix and m[1] != prefix:
+        if not m or (prefix and m[1] != prefix) or self.family not in (None,m[1]):
             return False
         k = int(m[2])
-        return k in (lo,hi) if pair else lo <= k <= hi
+        if k in self.seen or not (k in (lo,hi) if pair else lo <= k <= hi):
+            return False
+        self.seen.add(k)
+        self.family = m[1]
+        return True
 
 
 def split_text(text: str) -> dict:
@@ -274,6 +284,7 @@ def split_text(text: str) -> dict:
     if outer and outer[1] not in outer[2]:
         text = outer[2]
     items, warnings, shared = [], [], []
+    starts, boundaries = {}, set()
     current = kind = section = fence = ''
     pending = None
     buf, opts = [], []
@@ -283,6 +294,12 @@ def split_text(text: str) -> dict:
     def warn(message):
         if message not in warnings:
             warnings.append(message)
+
+    def check_size(size, expanded):
+        if size > 11_950:
+            raise ValueError(_TOO_LONG)
+        if expanded > _LIMIT:
+            raise ValueError('共用材料展开后过长，请分段导入。')
 
     def finish():
         nonlocal buf, opts, pending, active, total
@@ -303,12 +320,14 @@ def split_text(text: str) -> dict:
             notes = []
             if not current or not active:
                 notes.append('缺少明确题号，已按出现顺序编号。')
+            lines = 0
             for material in shared:
                 if material.applies(item_id):
-                    if len(content)+len(material.content)+total > _LIMIT:
-                        raise ValueError('共用材料展开后过长，请分段导入。')
-                    content = material.content+'\n'+content
-                    material.count += 1
+                    if content and material.content and ('\n'+material.content+'\n') not in ('\n'+content+'\n'):
+                        size = len(content) + len(material.content) + 1
+                        check_size(size,total+size)
+                        content = material.content+'\n'+content
+                        lines += material.content.count('\n')+1
             if not buf:
                 notes.append('题号后未识别到题目，请补全。')
             if labels and labels != list('ABCDEFGH'[:len(labels)]):
@@ -323,9 +342,20 @@ def split_text(text: str) -> dict:
             if total>_LIMIT:
                 raise ValueError('题面总长度已超出限制，请分段导入。')
             items.append({'id':item_id,'kind':item_kind,'q':content,'warnings':notes})
+            if paper_shared.prefix_lines(content, lines):
+                items[-1]['shared_lines'] = lines
         buf = []
         opts = []
         active = False
+
+    def split_intro(next_stem):
+        nonlocal buf
+        if active and not skip:
+            pos = paper_shared.between(buf, opts, next_stem)
+            if pos:
+                buf, tail = buf[:pos], buf[pos:]
+                finish()
+                buf = tail
 
     for raw in _paragraphs(text):
         if len(raw)>12_100:
@@ -359,17 +389,20 @@ def split_text(text: str) -> dict:
                 continue
             if active or pending:
                 finish()
+            boundaries.add(len(items))
             if sec:
                 section = _kind(sec[1])
             skip = False
             continue
         scope = _range(t)
         if scope:
+            split_intro('')
             if active or pending:
                 finish()
+            boundaries.add(len(items))
             pending = scope
             skip = False
-            buf = [t]
+            buf = buf+[t] if paper_shared.Program.identify('\n'.join(buf)) else [t]
             continue
         h = _head(s)
         if h and not h[1] and active and buf and not skip:
@@ -390,12 +423,16 @@ def split_text(text: str) -> dict:
                 current = h[0] or current
                 kind = h[1] or kind
             else:
+                split_intro(h[2])
                 if active or pending:
                     finish()
                 elif buf:
-                    preamble = '\n'.join(buf)
+                    preamble = '\n'.join(buf).strip('\n')
                     if opts:
                         finish()
+                    elif paper_shared.Program.identify(preamble):
+                        starts[len(items)] = preamble
+                        boundaries.add(len(items))
                     elif re.search(r'[;{}]|共用|阅读|以下代码|下列代码',preamble):
                         warn('首题前有未标明范围的内容，已保留在首题。请检查共用材料。')
                     else:
@@ -418,6 +455,7 @@ def split_text(text: str) -> dict:
             opts.extend(labels)
             buf.append(cooked)
     finish()
+    paper_shared.distribute(items, starts, boundaries, warn, check_size)
     if fence:
         warn('发现未闭合的代码块，后续题号可能未被识别。')
     if not items or not any(item['q'].strip() for item in items):
@@ -441,7 +479,7 @@ def split_text(text: str) -> dict:
         warn('已按题号范围分配共用材料，请核对范围和代码。')
         for material in shared:
             prefix,lo,hi,pair = material.scope
-            if material.count != (2 if pair else hi-lo+1):
+            if len(material.seen) != (2 if pair and lo!=hi else hi-lo+1):
                 warn('有共用材料未匹配全部指定题号，请手动核对。')
     if any(i['warnings'] for i in items):
         warn('部分题面需要校对，请查看题号旁的提示。')

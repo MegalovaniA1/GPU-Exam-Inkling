@@ -94,7 +94,7 @@ def install(app, simple):
     script = Path(__file__).with_name('answer_stream.js').read_bytes().replace(
         b'__INK_PAGE_KEY__', key.encode('ascii'))
     photo = b'\n'.join(Path(__file__).with_name(name).read_bytes()
-                       for name in ('photo_capture.js', 'camera_tools.js'))
+                       for name in ('photo_capture.js', 'camera_tools.js','camera_closeup.js'))
     render = simple.fresh_page
 
     def page(*args, **kwargs):
@@ -139,6 +139,23 @@ def install(app, simple):
             if marker and all(anchor in camera for anchor in burst):
                 for anchor, replacement in burst.items():
                     camera=camera.replace(anchor,replacement,1)
+                closeup = {
+                    b'function commit(send){': b'function commit(send){if(window.closeupCamera?.active())return;',
+                    b"$('nextQuestion').click();": b"""$('nextQuestion').click();
+  const type=$('camChoice');
+  if(type&&!type.hidden&&type.value!=='auto'){
+   $('choiceMode').value=type.value;
+   $('choiceMode').dispatchEvent(new Event('change',{bubbles:true}));
+  }""",
+                    b'function view(mode){': b'function view(mode){window.closeupCamera?.view(mode);',
+                    b'text.oninput=()=>{checkText();flagLines()};': b"""text.oninput=()=>{checkText();flagLines()};
+ window.closeupCamera?.mount({start,review,phase:()=>phase,reset(){
+  ++gen;unwatch();release();discardScan();window.photoAssist?.reset();
+ }});""",
+                }
+                if all(anchor in camera for anchor in closeup):
+                    for anchor,replacement in closeup.items():
+                        camera=camera.replace(anchor,replacement,1)
                 html=prefix+marker+camera
             html = html.replace('转到截图框选'.encode(),'框选一道题'.encode(),1)
             html = html.replace(b'<div id="camReview" hidden>',

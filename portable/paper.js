@@ -60,7 +60,7 @@
   function lock() {
     const hold = busy || running || !paper;
     for (const b of modes) b.disabled = hold;
-    for (const id of ['file','whole','parse','back','change','save','clear','verify','rag','kind','reviewed','bulk','editToggle','retry']) $(id).disabled = hold;
+    for (const id of ['file','whole','parse','back','change','save','clear','verify','rag','kind','reviewed','bulk','editToggle','sharedCode','retry']) $(id).disabled = hold;
     $('drop').setAttribute('aria-disabled',String(hold));
     for (const id of ['number','title','question']) $(id).readOnly = hold;
     $('cancel').hidden = !controller;
@@ -129,6 +129,29 @@
     if (text != null) el.textContent = text;
     return el;
   }
+  // q always contains the full submission. The line count is only a boundary for editing.
+  function pieces(row) {
+    const n=row.shared_lines;
+    if (Number.isInteger(n) && n>0) {
+      const lines=row.q.split('\n');
+      const code=lines.slice(0,n).join('\n'), body=lines.slice(n).join('\n');
+      if (code.trim() && body.trim()) return {code,body};
+    }
+    return {code:'',body:row.q};
+  }
+  function sharedGroup() {
+    const {code,body}=pieces(current());
+    let first=index,last=index;
+    if (code) {
+      while (first>0 && pieces(paper.items[first-1]).code===code) first--;
+      while (last+1<paper.items.length && pieces(paper.items[last+1]).code===code) last++;
+    }
+    return {first,last,code,body};
+  }
+  function spanLabel(first,last) {
+    const id=i=>paper.items[i].id || '未编号';
+    return first===last ? id(first) : id(first)+' 至 '+id(last);
+  }
   function cards() {
     const filter = $('filter').value;
     const grid = $('numbers'), fragment = document.createDocumentFragment();
@@ -156,7 +179,7 @@
       if(q.flag) state.push('已标记');
       if(!q.reviewed && hintsFor(q).length) state.push('请检查');
       if(q.status!=='pending') state.push(labels[q.status]);
-      const summary = q.q.replace(/^请只输出所选大写字母，多个字母按字母序连写。\s*/,'').replace(/\s+/g,' ').trim();
+      const summary = pieces(q).body.replace(/^请只输出所选大写字母，多个字母按字母序连写。\s*/,'').replace(/\s+/g,' ').trim();
       description.append(node('span',summary.slice(0,100) || '请补全题面','rowSummary'));
       b.setAttribute('aria-label',q.id+' '+state.join(' ')+(value?' '+short:'')+' '+summary.slice(0,100));
       b.title = q.id + ' · ' + state.join(' · ') + '\n' + summary.slice(0,180);
@@ -210,7 +233,12 @@
   function showResult() {
     const q = current(), r = q.result;
     $('position').textContent = (q.id || '未编号') + (q.kind==='自动'?'':' · '+q.kind);
-    $('questionView').textContent=q.q || '请编辑题面，补充题干和选项。';
+    const {first,last,code,body}=sharedGroup();
+    $('sharedBlock').hidden=!code;
+    if ($('sharedSource').textContent!==code) $('sharedBlock').open=false;
+    $('sharedSummary').textContent=code ? '共用代码 · '+spanLabel(first,last)+' · '+q.shared_lines+' 行' : '';
+    $('sharedSource').textContent=code;
+    $('questionView').textContent=body || '请编辑题面，补充题干和选项。';
     $('answerBlock').hidden=!(r || q.history?.length || q.status==='active');
     $('answerDetails').hidden=!r;
     const hints = hintsFor(q);
@@ -351,7 +379,7 @@
   }
   function payload() {
     return {title:paper.title,settings:paper.settings,warnings:paper.warnings,
-      items:paper.items.map(({id,q,kind,flag,warnings,key,selected,reviewed})=>({id,q,kind,flag,warnings,key,selected,reviewed}))};
+      items:paper.items.map(({id,q,kind,flag,warnings,key,selected,reviewed,shared_lines})=>({id,q,kind,flag,warnings,key,selected,reviewed,shared_lines}))};
   }
   // Serialise saves, allowing further edits while a local checkpoint is being written.
   // In particular never replace newer checkboxes with a response from a previous click.
@@ -375,7 +403,7 @@
       paper.message=s.paper.message;
       rows.forEach((q,i)=>{
         const persisted=s.paper.items[i];
-        for(const key of ['result','previous','history','status']) {
+        for(const key of ['result','previous','history','status','shared_lines']) {
           if (key in persisted) q[key]=persisted[key];
           else delete q[key];
         }
@@ -541,7 +569,7 @@
       $('whole').value='';
       if (!current()) {
         for (const id of ['question','title','number']) $(id).value='';
-        for (const id of ['answer','check','oldAnswer','numbers','warning','qwarn','originalText']) $(id).textContent='';
+        for (const id of ['answer','check','oldAnswer','numbers','warning','qwarn','originalText','sharedSummary','sharedSource']) $(id).textContent='';
       }
       note('已删除本卷。');
     });
@@ -606,7 +634,133 @@
     else if(key==='invert') choose(q=>!q.selected);
     else if(key) choose(q=>key==='todo'?q.status==='pending':matches(q,key));
   };
+  function selectedPrefix() {
+    const field=$('question'), {value,selectionStart:start,selectionEnd:end}=field;
+    if (!editing || start===end) return '';
+    // Preserve leading indentation even when the selection starts at the first token.
+    const stop=value.slice(0,end).replace(/(?:\n[ \t]*)+$/,'').length;
+    const prefix=value.slice(0,stop+value.slice(stop).match(/^[ \t]*/)[0].length);
+    if (value.slice(0,start).trim() || !value.startsWith(prefix+'\n') || !value.slice(prefix.length).trim()) {
+      throw Error('请从题面开头按整行选中共用部分，保留后面的小问。也可取消选区后直接粘贴。');
+    }
+    return prefix;
+  }
+  function openShared() {
+    const {first,last,code}=sharedGroup(), selected=code ? '' : selectedPrefix();
+    document.body.append($('sharedTemplate').content.cloneNode(true));
+    const d=$('sharedDialog'), text=$('sharedText'), from=$('sharedFrom'), to=$('sharedTo');
+    const apply=$('sharedApply'), remove=$('sharedRemove');
+    const group=spanLabel(first,last);
+    $('sharedHelp').textContent=code
+      ? '当前适用 '+group+'。调整范围会把未包含的原组小题移出。'
+      : selected ? '已取出选中的开头。请核对材料和适用题号。'
+      : '粘贴共用材料，或先在「编辑题面」中从开头整行选中。每道小题会独立带上这段材料。';
+    text.value=code || selected;
+    paper.items.forEach((row,i)=>{
+      from.add(new Option(row.id,i));
+      to.add(new Option(row.id,i));
+    });
+    from.value=first;
+    to.value=last;
+    remove.hidden=!code;
+    const inGroup=i=>i>=first && i<=last;
+    // A line-level match with changed indentation is ambiguous. Warn rather than
+    // rewriting code whose whitespace may be significant.
+    const asLines=s=>'\n'+s.split('\n').map(line=>line.trim()).filter(Boolean).join('\n')+'\n';
+    // Prepare one detached snapshot. Only an accepted save may replace the live rows.
+    function plan(clear) {
+      const a=Number(from.value), b=Number(to.value);
+      if (a>b) throw Error('起始题号不能在结束题号之后。');
+      if (clear && (!code || !inGroup(a) || !inGroup(b))) throw Error('只能移除当前组内的共用代码。');
+      if (!clear && code && (a>last || b<first)) throw Error('新范围须包含本组至少一题。请到其他组单独添加。');
+      const material=clear ? '' : text.value.replace(/^\n+|\n+$/g,'');
+      if (!clear && !material.trim()) throw Error('请先填写共用材料。');
+      const n=material.split('\n').length, draft=payload(), removed=[];
+      const signatures=[...new Set([material,code,selected].filter(s=>s.trim()).map(asLines))];
+      let changed=0, archived=0;
+      draft.items.forEach((row,i)=>{
+        const target=i>=a && i<=b;
+        if (!target && (clear || !code || !inGroup(i))) return;
+        const old=pieces(row);
+        if (old.code && !inGroup(i) && old.code!==material) {
+          throw Error('第 '+row.id+' 题有另一组共用代码，请缩小范围或先在该组核对。');
+        }
+        let body=old.body;
+        if (clear || !target) {
+          removed.push(row.id);
+          delete row.shared_lines;
+        } else {
+          const prefix=i===index && selected ? selected : material;
+          if (!old.code && body.startsWith(prefix+'\n')) body=body.slice(prefix.length+1);
+          if (!body.trim()) throw Error('第 '+row.id+' 题缺少独立的小问。');
+          const content=asLines(body);
+          if (signatures.some(signature=>content.includes(signature))) {
+            throw Error('第 '+row.id+' 题中已有相同材料，请先检查题面，避免重复。');
+          }
+          row.shared_lines=n;
+          body=material+'\n'+body;
+        }
+        if (row.q!==body) {
+          changed++;
+          if (paper.items[i].result) archived++;
+          row.q=body;
+          row.reviewed=false;
+        }
+      });
+      const lines=[];
+      if (!clear) lines.push('应用到 '+spanLabel(a,b)+'，共 '+(b-a+1)+' 题，包含未勾选和筛选隐藏的题。');
+      if (removed.length) lines.push('从 '+removed.join('、')+' 移除原共用代码，保留各题的小问和选项。');
+      lines.push('题面变动 '+changed+' 题'+(archived?'，原回答转入历史 '+archived+' 题':'')+'。保存后不自动答题。');
+      return {draft,summary:lines.join('\n')};
+    }
+    function preview() {
+      say('sharedError','');
+      remove.disabled=!code || Number(from.value)>Number(to.value) || !inGroup(Number(from.value)) || !inGroup(Number(to.value));
+      try {
+        say('sharedPreview',plan(false).summary);
+        apply.disabled=false;
+      } catch(e) {
+        say('sharedPreview',e.message);
+        apply.disabled=true;
+      }
+    }
+    function submit(clear) {
+      if (busy) return;
+      perform(async()=>{
+        const controls=d.querySelectorAll('button,textarea,select');
+        try {
+          const {draft,summary}=plan(clear);
+          if (!confirm(summary+'\n确认保存吗？')) return;
+          for (const el of controls) el.disabled=true;
+          await command('save',{paper:draft});
+          editMode(false);
+          d.close();
+          note('共用代码已保存。请核对小问后再答题。');
+        } catch(e) {
+          for (const el of controls) el.disabled=false;
+          preview();
+          say('sharedError',e.message);
+        }
+      });
+    }
+    text.oninput=from.onchange=to.onchange=preview;
+    apply.onclick=()=>submit(false);
+    remove.onclick=()=>submit(true);
+    $('sharedCancel').onclick=()=>{ if (!busy) d.close(); };
+    d.oncancel=e=>{ if (busy) e.preventDefault(); };
+    d.onclose=()=>d.remove();
+    preview();
+    d.showModal();
+  }
+  $('sharedCode').onclick=()=>perform(openShared);
   function edit(row, changes) {
+    if ('q' in changes && row.shared_lines) {
+      const {code}=pieces(row);
+      if (!code || !changes.q.startsWith(code+'\n') || !changes.q.slice(code.length+1).trim()) {
+        delete row.shared_lines;
+        note('本题已单独修改，其他题保留原代码。如需批量修改，请使用「共用代码」。');
+      }
+    }
     if (row.result) {
       note('题面已修改，原回答保留在历史中。');
       (row.history??=[]).push({q:row.q,kind:row.kind,result:row.result});
@@ -624,7 +778,7 @@
   $('title').oninput = e => { paper.title=e.target.value; changed(); };
   $('verify').onchange = e => { paper.settings.auto_check=e.target.checked; changed(true); };
   $('rag').onchange = e => { paper.settings.grounded=e.target.checked; changed(true); };
-  $('number').oninput = e => { current().id=e.target.value; changed(); cards(); };
+  $('number').oninput = e => { current().id=e.target.value; changed(); cards(); showResult(); };
   $('kind').onchange = e => edit(current(),{kind:e.target.value});
   $('question').oninput = e => edit(current(),{q:e.target.value});
   $('reviewed').onchange = e => { current().reviewed=e.target.checked; changed(true); cards(); };
@@ -636,11 +790,11 @@
       finally { $('flag').checked = !!current()?.flag; }
     });
   };
-  function insert(text) {
+  function insert(text,shared_lines) {
     const ids = new Set(paper.items.map(q=>q.id));
     let n = index+2;
     while (ids.has(String(n))) n++;
-    paper.items.splice(index+1,0,{id:String(n),kind:'自动',q:text,warnings:[],status:'pending',flag:false,reviewed:false,selected:current().selected});
+    paper.items.splice(index+1,0,{id:String(n),kind:'自动',q:text,shared_lines,warnings:[],status:'pending',flag:false,reviewed:false,selected:current().selected});
     changed();
     $('filter').value='all';
     select(index+1);
@@ -652,15 +806,19 @@
     const pos = $('question').selectionStart, q = current().q;
     const left=q.slice(0,pos).trimEnd(), right=q.slice(pos).replace(/^\s*\n/,'');
     if (!left || !right.trim()) return problem(Error('请先在题面中把光标放在两道题之间。'));
+    const {code}=pieces(current());
+    if (code && !left.slice(code.length+1).trim()) return problem(Error('请在共用代码之后的两道小问之间拆分。'));
     say('error','');
     edit(current(),{q:left});
-    insert(right);
+    const addCode=code && !right.startsWith(code+'\n');
+    insert(addCode ? code+'\n'+right : right,current().shared_lines);
   };
   $('merge').onclick = () => {
     const next=paper.items[index+1], row=current();
+    if (next && pieces(next).code && pieces(next).code!==pieces(row).code) return problem(Error('下一题使用不同的共用代码，请先核对两题的适用范围。'));
     if (!next || ((next.result || row.result) && !confirm('合并后需要重新核对，下一题的单独记录将移除，继续吗？'))) return;
     paper.items.splice(index+1,1);
-    edit(row,{q:row.q+'\n'+next.q,flag:row.flag || next.flag,selected:row.selected||next.selected,warnings:[...row.warnings,...next.warnings]});
+    edit(row,{q:row.q+'\n'+pieces(next).body,flag:row.flag || next.flag,selected:row.selected||next.selected,warnings:[...row.warnings,...next.warnings]});
     select(index);
     editMode(true);
   };

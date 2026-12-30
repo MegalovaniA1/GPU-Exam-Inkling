@@ -42,6 +42,10 @@ COMPARE = b"""  if(tryPhoto && active()){
   }
 """
 CAP = 16 * 1024 * 1024
+PHOTO_CODE = b"""    const better=await window.codePhotoReview?.read(canvas,[x,y,w,h],merged,win,active);
+    if(!active())return;
+    if(better){display(better);return}
+    if(merged){display(merged);return}"""
 
 
 def install(app, simple, engine, state_path, printer=None):
@@ -78,6 +82,14 @@ def install(app, simple, engine, state_path, printer=None):
                 html=html.replace(hook,PRINT_CALL+hook,1)
                 html=html.replace(compare,COMPARE+compare,1)
                 entry+=b'<script>'+ (HERE/'print_pass.js').read_bytes()+b'</script>'
+                original=b'    if(merged){display(merged);return}'
+                if html.count(original)==1 and b'id="camReview"' in html:
+                    html=html.replace(original,PHOTO_CODE,1)
+                    html=html.replace(b'uncertain:result.uncertain};',
+                                      b'uncertain:result.uncertain,confidence:result.confidence};',1)
+                    html=html.replace(b'window.CudaScan={clear,read,review,test};',
+                                      b'window.CudaScan={clear,read,review,test,fix};',1)
+                    entry+=b'<script>'+ (HERE/'code_photo.js').read_bytes()+b'</script>'
         return html.replace(b'</body>', entry + b'</body>', 1)
 
     class PaperHandler(app.Handler):
@@ -149,7 +161,7 @@ def install(app, simple, engine, state_path, printer=None):
             if self.path=='/api/ocr/print':
                 self.close_connection=True
                 mode=self.headers.get('X-Exam-Print')
-                if (not self.access() or mode not in ('page','question','photo') or
+                if (not self.access() or mode not in ('page','question','photo','code-photo') or
                         len(self.headers.get_all('Host',[]))!=1):
                     return self._reject_post(403)
                 try:
@@ -163,7 +175,10 @@ def install(app, simple, engine, state_path, printer=None):
                 data=self.rfile.read(size)
                 result=None
                 if printer and len(data)==size:
-                    result=printer.read(data,photo=True) if mode=='photo' else printer.read(data,mode=='page')
+                    if mode=='code-photo':
+                        result=printer.read(data,code_photo=True)
+                    else:
+                        result=printer.read(data,photo=True) if mode=='photo' else printer.read(data,mode=='page')
                 return self.reply(result or dict(ok=False))
             if self.path not in ('/api/paper/import', '/api/paper/command'):
                 if self.path in ('/api/context','/api/memory/mode','/api/memory/release','/api/ask','/api/chat','/api/search') and queue.running:

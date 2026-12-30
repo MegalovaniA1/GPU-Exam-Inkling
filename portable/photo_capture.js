@@ -100,6 +100,12 @@
       }
     }
     const notes=[];
+    const codeNote=window.codePhotoReview?.review(value);
+    if(codeNote)notes.push(codeNote);
+    if(/(?:\bPC\s*[=＝:：]\s*[A-Z]\b|上述(?:程序|代码|核函数)|以下(?:代码|程序)|given (?:the )?(?:code|kernel) below)/i.test(value)
+       && !/(?:\b(?:if|while|for)\s*\(|__global__|[{}]|(?:\w[\w.]*\s*=\s*[^;\n]+;))/.test(value)){
+      notes.push('题目可能引用了共用代码。请核对函数体、分支标号和初始值是否齐全。');
+    }
     if(parts.length)notes.push('拍到了多道题，请先选择一道。');
     if(value.trim() && (size(value)<24 && value.split('\n').length<3 ||
         (!count(value) && /包括|下列|以下|正确的是|错误的是|选项/.test(value)))){
@@ -114,6 +120,7 @@
   }
   function reset(){
     last=null;
+    window.codePhotoReview?.reset();
     const controls=by('camPick');
     if(controls){controls.replaceChildren();controls.hidden=true}
   }

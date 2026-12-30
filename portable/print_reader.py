@@ -392,11 +392,16 @@ if __name__=='__main__':
         header=sys.stdin.buffer.readline(32)
         if not header:break
         photo=header.startswith(b'P')
-        length=int(header[1:] if photo else header)
+        code_photo=header.startswith(b'C')
+        length=int(header[1:] if photo or code_photo else header)
         if not 0<length<=6*1024*1024:break
         body=sys.stdin.buffer.read(length)
         try:
-            result=read_photo(body) if photo else recognise(body)
+            if code_photo:
+                from code_photo import read
+                result=read(sys.modules[__name__],body)
+            else:
+                result=read_photo(body) if photo else recognise(body)
         except Exception:
             result=[]
         sys.stdout.buffer.write(json.dumps(result,ensure_ascii=True).encode('ascii')+b'\n')

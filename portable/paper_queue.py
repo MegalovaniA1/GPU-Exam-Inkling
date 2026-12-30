@@ -11,6 +11,7 @@ import time
 import unicodedata
 
 from paper_shelf import Shelf
+from paper_shared import prefix_lines
 
 KINDS = ('单选', '多选', '不定项', '问答', '自动')
 PREFIX = '请只输出所选大写字母，多个字母按字母序连写。\n'
@@ -129,6 +130,10 @@ def _draft(doc, old):
                 raise ValueError(f'第 {qid} 题可能带有答案或解析，请移除后再提交。')
         row = dict(key=key or secrets.token_hex(10), id=qid, q=q, kind=item['kind'],
                    warnings=_warnings(item), status='pending', original_q=prev['original_q'] if prev else q)
+        inherited = prev.get('shared_lines') if prev and prev['q'] == q else None
+        shared = prefix_lines(q, item.get('shared_lines', inherited))
+        if shared:
+            row['shared_lines'] = shared
         for field, default in (('selected',True),('reviewed',False),('flag',False)):
             value = item.get(field, prev[field] if prev else default)
             if type(value) is not bool:
@@ -176,6 +181,8 @@ def _restore(saved):
         used.add(key)
         _clean(row['id'],48,'题号')
         _clean(row['q'],12000,'题面')
+        if not prefix_lines(row['q'], row.get('shared_lines')):
+            row.pop('shared_lines', None)
         for field,default in (('selected',True),('reviewed',False),('flag',False)):
             if type(row.setdefault(field, default)) is not bool:
                 raise ValueError

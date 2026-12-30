@@ -131,7 +131,7 @@ class Reader:
             child.stdin.close()
             child.stdout.close()
 
-    def read(self, data, page=False, photo=False):
+    def read(self, data, page=False, photo=False, code_photo=False):
         if not (24<=len(data)<=LIMIT and data[:8]==b'\x89PNG\r\n\x1a\n' and data[12:16]==b'IHDR'):
             return None
         w,h=struct.unpack('>II',data[16:24])
@@ -154,7 +154,8 @@ class Reader:
             guard.daemon=True
             guard.start()
             try:
-                proc.stdin.write((b'P' if photo else b'')+str(len(data)).encode('ascii')+b'\n'+data)
+                prefix=b'C' if code_photo else b'P' if photo else b''
+                proc.stdin.write(prefix+str(len(data)).encode('ascii')+b'\n'+data)
                 proc.stdin.flush()
                 lines=json.loads(proc.stdout.readline(512*1024))
             finally:
@@ -162,6 +163,8 @@ class Reader:
             self.timer=threading.Timer(45,self.close,args=(self.generation,))
             self.timer.daemon=True
             self.timer.start()
+            if code_photo:
+                return lines if isinstance(lines,dict) and lines.get('codePhoto') else None
             return format_photo(lines) if photo else format_rows(lines,page)
         except (OSError, ValueError, IndexError, TypeError, subprocess.SubprocessError):
             self._end()

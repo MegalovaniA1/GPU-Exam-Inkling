@@ -31,7 +31,15 @@
   '#cameraDialog .camExtras button:disabled{cursor:wait;opacity:.65}',
   '#cameraDialog.reviewing #camPaper{align-self:start}',
   '.questionLabel .symbolToggle{margin-right:auto}',
-  '#camReview .camEditTools{display:flex;justify-content:space-between;align-items:center;gap:6px}',
+  '#camReview .camEditTools{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}',
+  '.questionLabel,.singleTitle{flex-wrap:wrap}.sharedCodeBtns{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}',
+  '.sharedCodeBtns[hidden],.sharedCodeBtns button[hidden],#sharedCodePanel button[hidden]{display:none!important}',
+  'button.photoTool.sharedInsert,#sharedCodePanel .sharedSave{background:#006a5c;color:white}',
+  '#sharedCodePanel{box-sizing:border-box;color:#193c4c;width:min(660px,94vw);max-height:92dvh;border:1px solid #cbdbe0;border-radius:14px;padding:20px}',
+  '#sharedCodePanel::backdrop{background:#09253388}#sharedCodePanel h2{font-size:19px;margin:0}',
+  '#sharedCodePanel p{font-size:14px;line-height:1.55;margin:9px 0;color:#496070}',
+  '#sharedCodePanel textarea{box-sizing:border-box;width:100%;height:min(31vh,270px);font:16px/1.5 Consolas,monospace;resize:vertical;padding:8px;color:#153342;background:white;border:1px solid #99acb8;border-radius:8px}',
+  '#sharedCodePanel .sharedActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}#sharedCodeCancel{margin-left:auto}',
   '@media(max-height:800px){#cameraDialog:not(.reviewing) #camPaper video{max-height:46vh}}',
   '@media(max-width:760px){.questionLabel{flex-wrap:wrap}#cameraDialog .camExtras{gap:4px}.camExtras .photoTool{padding-inline:6px}}'
  ].join('\n');
@@ -68,6 +76,8 @@
    dialog.classList.remove('lamp');extra.hidden=quality.hidden=true;quality.textContent='';
  }
  function view(mode){
+   const group=$('camTextSharedGroup');
+   if(group)group.hidden=mode!=='review'||!!window.closeupCamera?.active();
    if(mode!=='live'){stop();return}
    live=true;extra.hidden=quality.hidden=false;
    for(const b of extra.children)b.disabled=false;
@@ -138,7 +148,7 @@
    function offer(at,word,proposal,label){
      if(box.childElementCount>=4||value.slice(at,at+word.length)!==word)return;
      if(!box.childElementCount)box.append('核对后可替换');
-     const b=button(word+' → '+proposal,label+'，点击只改这一处',()=>{
+     const b=button(word.replace(/[ \t]+/g,' ')+' → '+proposal,label+'，点击只改这一处',()=>{
        if(area.value!==value)return;
        change(area,at,at+word.length,proposal,'select');
      });
@@ -161,6 +171,16 @@
      offer(m.index,m[0],m[0].slice(0,-1)+'⁰','疑似上标零，请对照原图');
      if(box.childElementCount>=4)break;
    }
+   // Suggestions only. Require the same variable to start the loop condition.
+   for(const m of value.matchAll(/\bfor\s*\(\s*((?:int|long|unsigned|size_t)([A-Za-z_]\w{0,20}))\s*=[^;\n]{1,100};\s*([A-Za-z_]\w*)\b/g)){
+     if(m[2]===m[3])offer(m.index+m[0].indexOf(m[1]),m[1],m[1].slice(0,-m[2].length)+' '+m[2],'循环变量与类型可能粘在一起');
+   }
+   for(const m of value.matchAll(/;[ \t]{10,}[A-Za-z][ \t]*$/gm)){
+     const before=value.slice(value.lastIndexOf('\n',m.index)+1,m.index);
+     if(/(?:\b(?:int|float|double|long|unsigned|size_t)\b|=)/.test(before)&&!/(?:\/\/|\/\*|["'])/.test(before)){
+       offer(m.index,m[0],';','第 '+value.slice(0,m.index).split('\n').length+' 行末尾可能混入了杂点');
+     }
+   }
    const words={GFU:'GPU',CUD4:'CUDA',kemel:'kernel',threadldx:'threadIdx',blockldx:'blockIdx','blockDim.×':'blockDim.x','gridDim.×':'gridDim.x'};
    for(const m of value.matchAll(/\b(?:GFU|CUD4|kemel|threadldx|blockldx)\b|\b(?:blockDim|gridDim)\.×/g)){
      offer(m.index,m[0],words[m[0]],'第 '+value.slice(0,m.index).split('\n').length+' 行疑似误读');
@@ -170,9 +190,103 @@
  function remember(area,items,value){
    if(area){saved.set(area,{value,items:items||[]});hints(area)}
  }
+ // Nothing is attached at submission time. An explicit insert changes only
+ // the visible draft, just like typing. A single slot lasts for this page.
+ function sharedCode(q){
+   const editor=element('dialog'),field=element('textarea'),note=element('p');
+   if(!q||!editor.showModal||$('sharedCodePanel'))return;
+   const limit=q.maxLength>0?q.maxLength:12000;
+   let memory='',target=null;
+   const controls=[];
+   editor.id='sharedCodePanel';editor.setAttribute('aria-label','共用代码');
+   field.id='sharedCodeText';field.setAttribute('aria-label','共用代码和前提条件');
+   field.placeholder='粘贴代码、参数和必要条件。请勿把小问、选项或答案一起暂存。';
+   field.autocomplete='off';field.spellcheck=false;
+   note.id='sharedCodeMessage';note.setAttribute('role','status');
+   const actions=element('div','sharedActions');
+   function item(id,label,help,fn){
+     const b=button(label,help,fn);b.id='sharedCode'+id;actions.append(b);return b;
+   }
+   function update(){
+     for(const {main,manage} of controls){
+       main.textContent=memory?'插入共用代码':'共用代码';
+       main.classList.toggle('sharedInsert',!!memory);
+       main.title=memory?'插到本题开头，核对后再答题。已暂存 '+memory.length+' 字。':'先选中代码和前提条件，也可以在弹窗中粘贴。';
+       manage.hidden=!memory;
+     }
+   }
+   function message(){
+     store.disabled=!field.value.trim()||field.value.length>limit;
+     note.textContent=field.value.length>limit?'超过 '+limit+' 字，请精简后再暂存。':
+       field.value.length+' / '+limit+' 字。'+(memory?'暂存将替换原有材料。':'请保留代码和必要条件。');
+   }
+   function load(text){
+     field.value=text;message();field.focus();field.setSelectionRange(0,0);field.scrollTop=0;
+   }
+   const pick=item('Pick','取本框全文','复制当前题框内的全部文字',()=>load(target.value));
+   const clear=item('Clear','清除暂存','已插入题面的文字会保留',()=>{
+     memory='';update();editor.close();
+   });
+   item('Cancel','取消','保持原样',()=>editor.close());
+   const store=item('Save','暂存','只在当前页保留一份，刷新后清除',()=>{
+     if(store.disabled)return;
+     memory=field.value.replace(/^\n+|\n+$/g,'');update();editor.close();
+   });
+   store.classList.add('sharedSave');
+   const intro=element('p','','只在本页暂存一份，刷新即清。下一题点「插入共用代码」才会加入题面。清除暂存不会删除已插入的文字。');
+   editor.append(element('h2','','共用代码'),intro,field,note,actions);
+   document.body.append(editor);
+   field.oninput=message;
+   editor.addEventListener('close',()=>{if(!editor.open){target=null;field.value=''}});
+   window.addEventListener('pagehide',()=>{
+     memory='';field.value='';target=null;update();if(editor.open)editor.close();
+   });
+   const canonical=s=>s.split('\n').map(line=>line.trim()).join('\n').trim();
+   for(const area of [q,cam]){
+     const anchor=$(area.id+'SymbolToggle');
+     if(!anchor)continue;
+     const group=element('span','sharedCodeBtns');
+     group.id=area.id+'SharedGroup';
+     const usable=()=>!editor.open&&(area===cam?dialog.open&&!$('camReview').hidden&&!window.closeupCamera?.active():!dialog.open);
+     function open(){
+       if(!usable())return;
+       target=area;
+       const selected=area.value.slice(area.selectionStart,area.selectionEnd);
+       pick.disabled=!area.value.trim();clear.hidden=!memory;
+       editor.showModal();load(selected.trim()?selected:memory);
+       if(selected.trim())note.textContent='已提取选中的文字。'+note.textContent;
+     }
+     function insert(){
+       if(!usable())return;
+       if(!memory){open();return}
+       if($('askBtn').disabled||area.disabled||area.readOnly){alert('请等本题答完再修改。');return}
+       // Whole lines only: N = 1 is not a duplicate of N = 10.
+       if(('\n'+canonical(area.value)+'\n').includes('\n'+canonical(memory)+'\n')){
+         alert('题面中已有这段共用代码，无需重复插入。');return;
+       }
+       const prefix=memory+(area.value.startsWith('\n')?'':'\n');
+       if(area.value.length+prefix.length>limit||!change(area,0,0,prefix)){
+         alert('合并后将超过 '+limit+' 字，请精简共用代码或题干。');return;
+       }
+       area.scrollTop=0;
+       if(area===cam&&!$('camStatus').hasAttribute('data-warn')){
+         $('camStatus').textContent='共用代码已插到题面开头，请核对条件、代码和本题选项。';
+       }
+     }
+     const main=button('共用代码','',insert);
+     const manage=button('管理','查看、替换或清除暂存的共用代码。先选中文字可重新提取。',open);
+     main.id=area.id+'SharedCode';manage.id=area.id+'SharedManage';
+     main.onmousedown=manage.onmousedown=e=>e.preventDefault();
+     manage.setAttribute('aria-label','管理共用代码');
+     controls.push({main,manage});
+     group.append(main,manage);anchor.after(group);
+   }
+   update();
+ }
  function init(){
    symbols($('q'),document.querySelector('.questionLabel label')||$('q')?.closest('.searchBox'));
    symbols(cam,dialog.querySelector('label[for="camText"]'));symbols(scan,scan);
+   sharedCode($('q'));
    for(const a of [cam,scan]){
      if(!a)continue;
      const box=element('div','ocrHints');box.id=a.id+'Hints';a.after(box);

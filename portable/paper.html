@@ -97,9 +97,10 @@
   <section class="panel editor">
    <div class="row">
     <h2 id="position">题面</h2>
-    <div class="actions"><button id="editToggle" aria-controls="editPanel" aria-expanded="false">编辑题面</button><button id="prev">上一题</button><button id="next">下一题</button></div>
+    <div class="actions"><button id="editToggle" aria-controls="editPanel" aria-expanded="false">编辑题面</button><button id="sharedCode" aria-haspopup="dialog" title="为一组小题添加、修改或移除相同的代码和条件">共用代码</button><button id="prev">上一题</button><button id="next">下一题</button></div>
    </div>
    <p id="qwarn" class="warn" hidden></p>
+   <details id="sharedBlock" hidden><summary id="sharedSummary"></summary><pre id="sharedSource"></pre></details>
    <pre id="questionView"></pre>
    <div id="editPanel" hidden>
     <div class="actions meta">
@@ -124,5 +125,23 @@
  </div>
 </section>
 </main>
+<template id="sharedTemplate">
+ <dialog id="sharedDialog" aria-labelledby="sharedTitle">
+  <h2 id="sharedTitle">共用代码</h2>
+  <p id="sharedHelp"></p>
+  <textarea id="sharedText" aria-label="共用代码和条件" spellcheck="false" placeholder="粘贴代码、参数或材料，不含小问和选项。"></textarea>
+  <div class="actions sharedRange">
+   <label>从<select id="sharedFrom" aria-label="起始题号"></select></label>
+   <label>到<select id="sharedTo" aria-label="结束题号"></select></label>
+  </div>
+  <p id="sharedPreview" aria-live="polite"></p>
+  <p id="sharedError" class="warn" role="alert" hidden></p>
+  <div class="dialogActions">
+   <button id="sharedRemove" class="danger">移除共用代码</button>
+   <button id="sharedCancel">取消</button>
+   <button id="sharedApply" class="primary">应用并保存</button>
+  </div>
+ </dialog>
+</template>
 </body>
 </html>
