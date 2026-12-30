@@ -161,7 +161,7 @@ def install(app, simple, engine, state_path, printer=None):
             if self.path=='/api/ocr/print':
                 self.close_connection=True
                 mode=self.headers.get('X-Exam-Print')
-                if (not self.access() or mode not in ('page','question','photo','code-photo') or
+                if (not self.access() or mode not in ('page','question','photo','code-photo','mixed-photo') or
                         len(self.headers.get_all('Host',[]))!=1):
                     return self._reject_post(403)
                 try:
@@ -177,6 +177,8 @@ def install(app, simple, engine, state_path, printer=None):
                 if printer and len(data)==size:
                     if mode=='code-photo':
                         result=printer.read(data,code_photo=True)
+                    elif mode=='mixed-photo':
+                        result=printer.read(data,mixed_photo=True)
                     else:
                         result=printer.read(data,photo=True) if mode=='photo' else printer.read(data,mode=='page')
                 return self.reply(result or dict(ok=False))

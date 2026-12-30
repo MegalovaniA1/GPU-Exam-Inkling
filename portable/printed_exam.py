@@ -72,7 +72,7 @@ def format_rows(rows, page):
     return dict(ok=True,text='\n'.join(text),weak=sorted(set(weak)),lang='印刷题 · CPU',
                 scripts=[] if page else _suggestions([r for r in rows if r[0]]))
 
-def format_photo(result):
+def format_photo(result, *, mixed=False):
     """Offer uncertain lines for review without inventing missing text or option labels."""
     if not isinstance(result,dict):
         return None
@@ -85,12 +85,29 @@ def format_photo(result):
     text='\n'.join(r[0] for r in rows)
     if not 8<=len(text)<=12000 or len(re.findall(r'[\u3400-\u9fff]',text))<4:
         return None
-    # The system and the dedicated mixed/code passes handle code and English.
-    if any(CODE.search(r[0]) or re.search(r'\b(?:threadIdx|blockIdx|__global__|__shared__)\b',r[0]) for r in rows):
+    # Keep the automatic choice gate intact. A manual comparison can retain
+    # Chinese and code from the same line detector, in their original order.
+    if not mixed and any(CODE.search(r[0]) or re.search(r'\b(?:threadIdx|blockIdx|__global__|__shared__)\b',r[0]) for r in rows):
         return None
     confidence=statistics.mean(r[1] for r in rows)
     if confidence<.68:
         return None
+    if mixed:
+        # Option punctuation is ambiguous in code (A.x, (a), [i]).
+        # Never apply the choice formatter or fill in missing punctuation.
+        hints=[]
+        if re.search(r'__\w+__|threadIdx|blockIdx|blockDim',text):
+            for i,(line,*_) in enumerate(rows,1):
+                qualifier=re.match(r'\s*(__global__|__device__|__host__|__shared__|__constant__)(void|int|float|double|unsigned|char|bool)\b',line)
+                if qualifier:
+                    hints.append([i,qualifier[0].strip(),' '.join(qualifier.groups())])
+                assignment=re.fullmatch(r'\s*(?:\w+[ \t]+)?[A-Za-z_]\w*\s*=\s*[-+]?\d+(?:\.\d+)?([:：])\s*',line)
+                if assignment:
+                    hints.append([i,assignment[1],';'])
+        return dict(ok=True, mixedPhoto=True, text=text,
+                    weak=[i+1 for i,r in enumerate(rows) if r[1]<.92],
+                    corrections=hints[:4],
+                    partial=len(rows)!=len(lines), confidence=round(confidence,3))
     parts=[]
     for line,*_ in rows:
         m=OPTION.match(line) or WRAPPED.match(line)
@@ -131,7 +148,7 @@ class Reader:
             child.stdin.close()
             child.stdout.close()
 
-    def read(self, data, page=False, photo=False, code_photo=False):
+    def read(self, data, page=False, photo=False, code_photo=False, mixed_photo=False):
         if not (24<=len(data)<=LIMIT and data[:8]==b'\x89PNG\r\n\x1a\n' and data[12:16]==b'IHDR'):
             return None
         w,h=struct.unpack('>II',data[16:24])
@@ -154,7 +171,7 @@ class Reader:
             guard.daemon=True
             guard.start()
             try:
-                prefix=b'C' if code_photo else b'P' if photo else b''
+                prefix=b'C' if code_photo else b'P' if photo or mixed_photo else b''
                 proc.stdin.write(prefix+str(len(data)).encode('ascii')+b'\n'+data)
                 proc.stdin.flush()
                 lines=json.loads(proc.stdout.readline(512*1024))
@@ -165,6 +182,8 @@ class Reader:
             self.timer.start()
             if code_photo:
                 return lines if isinstance(lines,dict) and lines.get('codePhoto') else None
+            if mixed_photo:
+                return format_photo(lines, mixed=True)
             return format_photo(lines) if photo else format_rows(lines,page)
         except (OSError, ValueError, IndexError, TypeError, subprocess.SubprocessError):
             self._end()

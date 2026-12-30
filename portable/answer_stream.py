@@ -149,7 +149,8 @@ def install(app, simple):
   }""",
                     b'function view(mode){': b'function view(mode){window.closeupCamera?.view(mode);',
                     b'text.oninput=()=>{checkText();flagLines()};': b"""text.oninput=()=>{checkText();flagLines()};
- window.closeupCamera?.mount({start,review,phase:()=>phase,reset(){
+ window.closeupCamera?.mount({start,review,clean,view,readPage:blob=>recognise(blob,gen),
+  original:blob=>originalPhoto(blob,gen),phase:()=>phase,reset(){
   ++gen;unwatch();release();discardScan();window.photoAssist?.reset();
  }});""",
                 }
@@ -162,7 +163,12 @@ def install(app, simple):
                                 b'<div id="camReview" hidden><div id="camPick" hidden></div>', 1)
             html = html.replace(b"review($('scanText').value);return",
                                 b"review($('scanText').value,window.photoAssist?.review($('scanText').value));return", 1)
-            html = html.replace(b"function recognise(blob,t){", b"function recognise(blob,t){window.photoAssist?.reset();", 1)
+            html = html.replace(b"function recognise(blob,t){", b"""function recognise(blob,t){
+  if(!active(t))return;
+  window.photoAssist?.reset();
+  if(!window.closeupCamera?.first?.(blob,()=>active(t)))originalPhoto(blob,t);
+ }
+ function originalPhoto(blob,t){""", 1)
             html = html.replace(b"++gen;unwatch();release();",b"++gen;unwatch();release();window.photoAssist?.reset();window.cameraUI?.close();",1)
             html = html.replace(b'</body>',b'<script>'+photo+b'</script></body>',1)
         return html
