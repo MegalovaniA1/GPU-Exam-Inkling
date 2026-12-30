@@ -161,6 +161,8 @@ def serve(root,system,backend,args):
     runtime_adapter.configure(root,app,backend)
     import answer_stream
     answer_stream.install(app,cam.single.simple)
+    import reasoning_budget
+    reasoning_budget.install(app,cam.single)
     if system!=engines.WIN:
         import mac_ocr
         mac_ocr.install(root)
@@ -200,7 +202,7 @@ def serve(root,system,backend,args):
             info=request(port,'/api/home')
             html=request(port,'/')
             if (not info.get('independent_questions') or info['count']!=1422 or
-                    not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion','portable-backend','paperOpen'))):
+                    not all(k in html for k in ('cameraOpen','camShutter','camAnswer','nextQuestion','portable-backend','paperOpen','reasoningBudget'))):
                 raise RuntimeError('单题服务、讲义或拍照页面检查失败。')
             if '/paper.js' not in request(port,'/paper'):
                 raise RuntimeError('整卷答题页面检查失败。')

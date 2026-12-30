@@ -1,4 +1,4 @@
-"""Cumulative offline update for the eight previous Windows and macOS releases."""
+"""Cumulative offline update for the nine previous Windows and macOS releases."""
 import argparse
 import base64
 import hashlib
@@ -10,7 +10,8 @@ import sys
 import tempfile
 
 PAYLOAD = Path(__file__).resolve().parent / 'payload'
-BACKUP = '.gpu-before-pages-v6.json'
+BACKUP = '.gpu-before-budget-v7.json'
+PAGES_BACKUP = '.gpu-before-pages-v6.json'
 SHARED_BACKUP = '.gpu-before-shared-v5.json'
 CAMERA_BACKUP = '.gpu-before-camera-v4.json'
 PREVIEWS = {
@@ -48,8 +49,10 @@ TEST_HASH = {
     PREVIOUS: '34d727a10264b4624f0738a159b4529438f85f8e87f26c751bfaeae48f32e8ff',
     CURRENT: 'b946e860f003e8129e1d46030fea64cc221c1360d5928a29bf0362a6b897ced5',
 }
-SINGLE = '6de1c0491368a7ca6066526cd0b94a010a689754cc4ee4f829beabd7ad8bfe2c'
-PAPER = '01992e156d08686aedc9eb6b2269be1d51332c1f81902dc33f3a1cf4fa301c01'
+OLD_SINGLE = '6de1c0491368a7ca6066526cd0b94a010a689754cc4ee4f829beabd7ad8bfe2c'
+OLD_PAPER = '01992e156d08686aedc9eb6b2269be1d51332c1f81902dc33f3a1cf4fa301c01'
+SINGLE = '6f606fefa0f04c02a98199ff4c4f180dc8a63d54676aafeeb6b0d25669882f14'
+PAPER = '01f8313d32cabebe27038ed2461b7a3d7fa4cd196bb2c99df9d8da9f25ecd5e9'
 # Original installers and those produced by the previous one-click patch.
 ENTRIES = {
     '167ec7fd31586bcfa3319e4394e0d95060db227f6038ded14df67d49e12a5b86': ('v2026.12.29', OLD, SINGLE),
@@ -57,8 +60,10 @@ ENTRIES = {
     '8d632fff8173d36879a286b4a01787dd6a64b844cfd985828cb25e6cf2f2d843': ('v2026.12.29.1', OLD, PAPER),
     '2194bcb2ad6ad76a028a027bc9864019aa553a580985aad1450de6448cd40df4': ('v2026.12.29.1 + 一键启动', OLD, PAPER),
     'd7adc0b742005ae934582cfb20afcc684986469aaf3ac91454e70415424ca02a': ('v2026.12.29.2', PREVIOUS, PAPER),
-    PAPER: ('v2026.12.30.1 或已安装一键启动的 v2026.12.29.2', PREVIOUS, PAPER),
-    SINGLE: ('单题版 512 MiB', CURRENT, SINGLE),
+    OLD_PAPER: ('v2026.12.30.1 或已安装一键启动的 v2026.12.29.2', PREVIOUS, PAPER),
+    OLD_SINGLE: ('单题版 512 MiB', CURRENT, SINGLE),
+    SINGLE: ('v2026.12.30.7 单题版', CURRENT, SINGLE),
+    PAPER: ('v2026.12.30.7 整卷版', CURRENT, PAPER),
 }
 LAUNCHERS = {
     '一键启动-Windows.cmd': '52d58db62f794f71618647b4213890590339ae097b5910d4e103d35a8efff52d',
@@ -74,6 +79,11 @@ BASE = {
 # Published source hashes from the previous releases. None denotes a new file.
 # The names below are also the entire allowlist for portable/ file replacements.
 COMMON_UPDATES = {
+    'reasoning_budget.py': None,
+    'reasoning_budget.js': None,
+    'reasoning_budget_test.py': None,
+    'budget_review.js': None,
+    'budget_review.css': None,
     'answer_stream.js': 'ea14c0137c7a5d82475416464a1e64434e3b657be665a4658f2c77424e010673',
     'answer_stream.py': 'f87aaa30748a3c1f5b30f08f9c20068b121ea679f859d412f73f52f8f0686f8d',
     'answer_stream_test.py': '4e4b14296d14406f78ce8b41ca923ee978bdd8e6463b9e7b9f58b455255720cc',
@@ -269,7 +279,7 @@ def upgrade(folder, runtime, action):
     if entry not in ENTRIES:
         raise ValueError('无法识别 install.py，请核对原包目录，不要强行覆盖。')
     label, source, target = ENTRIES[entry]
-    if entry == PAPER and sha(original[ADAPTER] or b'') == CURRENT:
+    if entry == OLD_PAPER and sha(original[ADAPTER] or b'') == CURRENT:
         label, source = '已含 512 MiB 预留的整卷版', CURRENT
     if (target == PAPER) != paper:
         raise ValueError('整卷组件与程序不匹配，请检查原包是否完整。')
@@ -295,7 +305,7 @@ def upgrade(folder, runtime, action):
         raise ValueError('运行适配器换行格式异常。')
     installed = os.path.lexists(runtime)
     if not installed:
-        for filename in (SHARED_BACKUP, CAMERA_BACKUP, OCR_BACKUP, PREVIOUS_BACKUP):
+        for filename in (PAGES_BACKUP, SHARED_BACKUP, CAMERA_BACKUP, OCR_BACKUP, PREVIOUS_BACKUP):
             if (folder/filename).is_file():
                 prior = json.loads(read(folder/filename))
                 if prior['runtime'] != str(runtime):
@@ -323,7 +333,7 @@ def upgrade(folder, runtime, action):
         if snapshot[k] not in (original[k], new[k]) or (not saved and snapshot[k] != original[k]):
             raise ValueError(f'存在本地改动，未覆盖：{paths[k]}')
     ready = snapshot == new
-    features = 'v2026.12.30.6 跨页拍照、共用代码、补拍代码、题型选择、停止本题、512 MiB 预留和一键启动'
+    features = 'v2026.12.30.7 推理预算切换、预警与重答对比、跨页拍照、共用代码、补拍代码、题型选择、停止本题、512 MiB 预留和一键启动'
     if paper:
         features += '，配齐离线 OCR 后默认增强识别'
     if action != 'rollback' and not paper:
